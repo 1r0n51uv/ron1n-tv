@@ -12,6 +12,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -45,7 +58,11 @@ fun HomeScreen(listState: LazyListState, vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     if (ui.catalogRows.isEmpty()) {
-        CalmPlaceholder(if (ui.loading) "Carico i cataloghi…" else "Nessun catalogo raggiungibile ora. Riprovo alla prossima apertura.")
+        if (ui.loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ActivityIndicator() }
+        } else {
+            CalmPlaceholder("Nessun catalogo raggiungibile ora. Riprovo alla prossima apertura.")
+        }
         return
     }
 
@@ -60,21 +77,31 @@ fun HomeScreen(listState: LazyListState, vm: HomeViewModel = viewModel()) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun PosterRow(row: CatalogRow) {
+    // Entrando in una riga il fuoco va sulla prima copertina (non su quella che sta sotto la scheda di
+    // provenienza); tornandoci, sull'ultima che avevi lasciato.
+    val first = remember { FocusRequester() }
     Column {
         Text(row.title, style = TvType.Headline, modifier = Modifier.padding(start = 48.dp, bottom = 12.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            items(row.items, key = { it.type + ":" + it.id }) { meta -> PosterCard(meta) }
+        LazyRow(
+            modifier = Modifier.focusRestorer(first),
+            contentPadding = PaddingValues(horizontal = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            itemsIndexed(row.items, key = { _, it -> it.type + ":" + it.id }) { index, meta ->
+                PosterCard(meta, if (index == 0) Modifier.focusRequester(first) else Modifier)
+            }
         }
     }
 }
 
 @Composable
-private fun PosterCard(meta: MetaPreview) {
+private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(Modifier.width(PosterWidth)) {
-        FocusCard(Modifier.size(PosterWidth, PosterHeight), corner = 12.dp, glassFill = meta.poster.isNullOrBlank()) {
+        FocusCard(modifier.size(PosterWidth, PosterHeight), corner = 12.dp, glassFill = meta.poster.isNullOrBlank()) {
             if (meta.poster.isNullOrBlank()) {
                 Text(
                     meta.name,
@@ -104,5 +131,37 @@ private fun PosterCard(meta: MetaPreview) {
 fun CalmPlaceholder(message: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(message, style = TvType.Body.copy(color = TvColors.TextSecondary))
+    }
+}
+
+/** L'indicatore di attività di tvOS: otto raggi che girano sfumando. */
+@Composable
+fun ActivityIndicator(size: androidx.compose.ui.unit.Dp = 36.dp) {
+    val transition = rememberInfiniteTransition(label = "spinner")
+    val step by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 8f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 800, easing = LinearEasing)),
+        label = "step",
+    )
+    Canvas(Modifier.size(size)) {
+        val lead = step.toInt()
+        val c = center
+        val outer = this.size.minDimension / 2
+        val inner = outer * 0.45f
+        val stroke = outer * 0.2f
+        for (i in 0 until 8) {
+            val angle = Math.toRadians(i * 45.0 - 90.0)
+            val cos = kotlin.math.cos(angle).toFloat()
+            val sin = kotlin.math.sin(angle).toFloat()
+            val age = (lead - i + 8) % 8
+            drawLine(
+                color = TvColors.Text.copy(alpha = 1f - age * 0.11f),
+                start = c + androidx.compose.ui.geometry.Offset(cos * inner, sin * inner),
+                end = c + androidx.compose.ui.geometry.Offset(cos * outer, sin * outer),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }

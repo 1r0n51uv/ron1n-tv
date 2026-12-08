@@ -2,6 +2,19 @@ package it.ron1n.tv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -45,7 +58,6 @@ import it.ron1n.tv.ui.home.CalmPlaceholder
 import it.ron1n.tv.ui.home.HomeScreen
 import it.ron1n.tv.ui.theme.TvColors
 import it.ron1n.tv.ui.theme.TvType
-import it.ron1n.tv.ui.theme.glass
 import it.ron1n.tv.ui.theme.tvBackdrop
 
 /** Le schede: icona lineare accanto al nome; Cerca e Impostazioni solo icona, come su tvOS. */
@@ -58,7 +70,7 @@ enum class TopTab(val label: String, val icon: ImageVector, val iconOnly: Boolea
     Settings("Impostazioni", TabIcons.Settings, iconOnly = true),
 }
 
-/** Schede testuali in alto (niente barra laterale), che spariscono scorrendo la Home. */
+/** Schede in alto (niente barra laterale), che spariscono scorrendo la Home. */
 @Composable
 fun RonTvRoot() {
     var tab by rememberSaveable { mutableStateOf(TopTab.Home) }
@@ -76,79 +88,104 @@ fun RonTvRoot() {
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = tabsVisible,
-                enter = fadeIn() + slideInVertically { -it },
-                exit = fadeOut() + slideOutVertically { -it },
+                enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it },
+                exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it },
             ) {
                 TabBar(selected = tab, onSelect = { tab = it }, homeFocus = homeTabFocus)
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    TopTab.Home -> HomeScreen(listState = homeList)
-                    TopTab.Settings -> AccountScreen()
-                    TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
-                    TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
-                    TopTab.Live -> CalmPlaceholder("La TV in diretta arriva nei prossimi passi.")
-                    TopTab.Search -> CalmPlaceholder("La ricerca arriva nei prossimi passi.")
+            // Cambio scheda in dissolvenza, come su tvOS.
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { fadeIn(tween(240, delayMillis = 60)) togetherWith fadeOut(tween(160)) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "tab",
+            ) { current ->
+                Box(Modifier.fillMaxSize()) {
+                    when (current) {
+                        TopTab.Home -> HomeScreen(listState = homeList)
+                        TopTab.Settings -> AccountScreen()
+                        TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
+                        TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
+                        TopTab.Live -> CalmPlaceholder("La TV in diretta arriva nei prossimi passi.")
+                        TopTab.Search -> CalmPlaceholder("La ricerca arriva nei prossimi passi.")
+                    }
                 }
             }
         }
     }
 }
 
-/** La barra delle schede tvOS: una capsula di vetro; la scheda a fuoco diventa la piastra bianca. */
+/**
+ * La barra delle schede: niente capsula dietro, solo le schede. Una sola piastra scivola sotto la scheda a
+ * fuoco (bianca) o, quando il fuoco è sotto, resta discreta sulla scheda aperta.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: FocusRequester) {
+    var barFocused by remember { mutableStateOf(false) }
+    var focusedTab by remember { mutableStateOf<TopTab?>(null) }
+    val bounds = remember { mutableStateMapOf<TopTab, Pair<Float, Float>>() }
+    val target = if (barFocused) focusedTab ?: selected else selected
+    val spec = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+    val left by animateFloatAsState(bounds[target]?.first ?: 0f, spec, label = "left")
+    val width by animateFloatAsState(bounds[target]?.second ?: 0f, spec, label = "width")
+    val platter by animateColorAsState(if (barFocused) TvColors.Focus else TvColors.Separator, tween(200), label = "platter")
+
     Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier
-                .glass(RoundedCornerShape(50))
-                .padding(6.dp)
-                .focusRestorer(homeFocus),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TopTab.entries.forEach { item ->
-                TabItem(
-                    tab = item,
-                    selected = item == selected,
-                    // Come su tvOS, la scheda si apre appena riceve il fuoco.
-                    onFocused = { onSelect(item) },
-                    modifier = if (item == TopTab.Home) Modifier.focusRequester(homeFocus) else Modifier,
+        Box(Modifier.onFocusChanged { barFocused = it.hasFocus }.focusRestorer(homeFocus)) {
+            if (width > 0f) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { translationX = left }
+                        .drawBehind {
+                            val r = size.height / 2
+                            drawRoundRect(platter, size = Size(width, size.height), cornerRadius = CornerRadius(r, r))
+                        },
                 )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TopTab.entries.forEach { item ->
+                    TabItem(
+                        tab = item,
+                        onPlatter = item == target,
+                        dark = barFocused && item == target,
+                        // Come su tvOS, la scheda si apre appena riceve il fuoco.
+                        onFocused = { focusedTab = item; onSelect(item) },
+                        modifier = Modifier
+                            .onPlaced { bounds[item] = it.positionInParent().x to it.size.width.toFloat() }
+                            .then(if (item == TopTab.Home) Modifier.focusRequester(homeFocus) else Modifier),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TabItem(tab: TopTab, selected: Boolean, onFocused: () -> Unit, modifier: Modifier = Modifier) {
+private fun TabItem(tab: TopTab, onPlatter: Boolean, dark: Boolean, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(50)
+    val scale by animateFloatAsState(if (focused) 1.06f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "scale")
+    val color by animateColorAsState(
+        when {
+            dark -> TvColors.FocusText
+            onPlatter -> TvColors.Text
+            else -> TvColors.TextSecondary
+        },
+        tween(180),
+        label = "ink",
+    )
     Box(
         modifier
             .onFocusChanged { if (it.isFocused) onFocused() }
             .focusable(interactionSource = interaction)
             .graphicsLayer {
-                val s = if (focused) 1.06f else 1f
-                scaleX = s
-                scaleY = s
+                scaleX = scale
+                scaleY = scale
             }
-            .background(
-                when {
-                    focused -> TvColors.Focus
-                    selected -> TvColors.Separator
-                    else -> androidx.compose.ui.graphics.Color.Transparent
-                },
-                shape,
-            )
             .padding(horizontal = if (tab.iconOnly) 12.dp else 18.dp, vertical = 8.dp),
     ) {
-        val color = when {
-            focused -> TvColors.FocusText
-            selected -> TvColors.Text
-            else -> TvColors.TextSecondary
-        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(
                 imageVector = tab.icon,

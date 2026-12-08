@@ -24,6 +24,11 @@ data class AddonCatalog(
     /** Un catalogo da Home si apre senza parametri: niente ricerca né genere obbligatorio. */
     val opensWithoutExtras: Boolean
         get() = extraRequired.isEmpty() && extra.none { it.isRequired }
+
+    /** Accetta una ricerca testuale e nient'altro di obbligatorio. */
+    val isSearchable: Boolean
+        get() = (extra.any { it.name == "search" } || "search" in extraRequired) &&
+            extra.none { it.isRequired && it.name != "search" } && extraRequired.all { it == "search" }
 }
 
 @Serializable

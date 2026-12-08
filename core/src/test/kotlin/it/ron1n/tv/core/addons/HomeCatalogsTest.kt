@@ -58,6 +58,20 @@ class HomeCatalogsTest {
     }
 
     @Test
+    fun `ricerca nei cataloghi che la accettano`() = runTest {
+        on("/cm/manifest.json", cinemeta)
+        on("/cm/catalog/movie/search/search=il%20padrino.json", """{"metas":[{"id":"tt68646","type":"movie","name":"Il padrino"}]}""")
+        val home = HomeCatalogs(AddonClient())
+        val catalogs = home.searchCatalogs(listOf(url("/cm/manifest.json")))
+        assertEquals(listOf("search"), catalogs.map { it.catalog.id })
+
+        val rows = home.search(catalogs, " il padrino ")
+        assertEquals("Film · Cinemeta", rows.single().title)
+        assertEquals(listOf("tt68646"), rows.single().items.map { it.id })
+        assertTrue(home.search(catalogs, "  ").isEmpty())
+    }
+
+    @Test
     fun `la query dell'addon resta sulle chiamate`() = runTest {
         on("/cfg/manifest.json?token=abc", """{"id":"c","name":"C","catalogs":[{"type":"series","id":"s","name":"S"}]}""")
         on("/cfg/catalog/series/s.json?token=abc", """{"metas":[{"id":"a","type":"series","name":"A"}]}""")

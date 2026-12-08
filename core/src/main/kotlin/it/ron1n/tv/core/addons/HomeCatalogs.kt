@@ -48,6 +48,44 @@ class HomeCatalogs(
         }.awaitAll().flatten()
     }
 
+    /** I cataloghi di ricerca degli addon, nell'ordine degli addon. */
+    suspend fun searchCatalogs(addonUrls: List<String>): List<HomeCatalog> = coroutineScope {
+        val gate = Semaphore(maxParallel)
+        addonUrls.distinctBy(::addonBaseUrl).map { url ->
+            async {
+                gate.withPermit {
+                    val manifest = safely { client.manifest(url) } ?: return@withPermit emptyList()
+                    manifest.catalogs.filter { it.isSearchable }.map { HomeCatalog(url, manifest.name, it) }
+                }
+            }
+        }.awaitAll().flatten()
+    }
+
+    /** I risultati della ricerca, una riga per catalogo (Film, Serie, ...); righe vuote escluse. */
+    suspend fun search(catalogs: List<HomeCatalog>, query: String): List<CatalogRow> = coroutineScope {
+        if (query.isBlank()) return@coroutineScope emptyList()
+        val gate = Semaphore(maxParallel)
+        catalogs.map { home ->
+            async {
+                gate.withPermit {
+                    val items = safely { client.search(home.addonUrl, home.catalog.type, home.catalog.id, query) }
+                        ?.filter { it.name.isNotBlank() }?.distinctBy { it.id }?.take(maxItemsPerRow).orEmpty()
+                    if (items.isEmpty()) null
+                    else CatalogRow(home.key + "|q", searchTitle(home), home.addonName, items)
+                }
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    private fun searchTitle(home: HomeCatalog): String {
+        val kind = when (home.catalog.type.lowercase()) {
+            "movie" -> "Film"
+            "series" -> "Serie"
+            else -> home.catalog.type.replaceFirstChar { it.uppercase() }
+        }
+        return "$kind · ${home.addonName}"
+    }
+
     suspend fun rows(catalogs: List<HomeCatalog>): List<CatalogRow> = coroutineScope {
         val gate = Semaphore(maxParallel)
         catalogs.map { home ->

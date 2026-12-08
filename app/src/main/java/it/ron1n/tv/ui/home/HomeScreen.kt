@@ -83,7 +83,7 @@ fun HomeScreen(listState: LazyListState, entry: FocusRequester, onOpen: (MetaPre
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PosterRow(row: CatalogRow, entry: FocusRequester? = null, onOpen: (MetaPreview, FocusRequester) -> Unit) {
+internal fun PosterRow(row: CatalogRow, entry: FocusRequester? = null, onOpen: (MetaPreview, FocusRequester) -> Unit) {
     // Entrando in una riga il fuoco va sulla prima copertina (non su quella che sta sotto la scheda di
     // provenienza); tornandoci, sull'ultima che avevi lasciato.
     val own = remember { FocusRequester() }

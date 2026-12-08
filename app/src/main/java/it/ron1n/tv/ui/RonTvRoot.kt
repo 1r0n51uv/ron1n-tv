@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
 import it.ron1n.tv.ui.theme.TabIcons
 import it.ron1n.tv.ui.detail.DetailScreen
+import it.ron1n.tv.ui.search.SearchScreen
 import it.ron1n.tv.ui.live.LivePlayer
 import it.ron1n.tv.ui.live.LiveScreen
 import it.ron1n.tv.core.iptv.LiveChannel
@@ -94,6 +95,7 @@ fun RonTvRoot() {
     val homeEntry = remember { FocusRequester() }
     val settingsEntry = remember { FocusRequester() }
     val liveEntry = remember { FocusRequester() }
+    val searchEntry = remember { FocusRequester() }
 
     BackHandler(enabled = tab != TopTab.Home) {
         tab = TopTab.Home
@@ -121,7 +123,7 @@ fun RonTvRoot() {
                             TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
                             TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
                             TopTab.Live -> LiveScreen(entry = liveEntry, onPlay = { list, i -> live = list to i })
-                            else -> CalmPlaceholder("La ricerca arriva nei prossimi passi.")
+                            else -> SearchScreen(entry = searchEntry, onOpen = { meta, from -> returnFocus = from; detail = meta })
                         }
                     }
                 }
@@ -162,6 +164,7 @@ fun RonTvRoot() {
                     TopTab.Home -> homeEntry
                     TopTab.Settings -> settingsEntry
                     TopTab.Live -> liveEntry
+                    TopTab.Search -> searchEntry
                     else -> FocusRequester.Cancel
                 },
             )

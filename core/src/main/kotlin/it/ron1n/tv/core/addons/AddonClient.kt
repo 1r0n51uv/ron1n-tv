@@ -27,6 +27,12 @@ class AddonClient(
         return json.decodeFromString<CatalogResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).metas
     }
 
+    /** Cerca in un catalogo che accetta la ricerca (extra "search"). */
+    suspend fun search(addonUrl: String, type: String, catalogId: String, query: String): List<MetaPreview> {
+        val path = "/catalog/${encodePath(type)}/${encodePath(catalogId)}/search=${encodePath(query.trim())}.json"
+        return json.decodeFromString<CatalogResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).metas
+    }
+
     /** I dettagli di un titolo (episodi compresi); null se l'addon non lo conosce. */
     suspend fun meta(addonUrl: String, type: String, id: String): MetaDetail? {
         val path = "/meta/${encodePath(type)}/${encodePath(id)}.json"

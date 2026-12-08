@@ -56,7 +56,7 @@ private val PosterHeight = 198.dp
  * non si mostrano.
  */
 @Composable
-fun HomeScreen(listState: LazyListState, entry: FocusRequester, vm: HomeViewModel = viewModel()) {
+fun HomeScreen(listState: LazyListState, entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) -> Unit, vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     if (ui.catalogRows.isEmpty()) {
@@ -76,14 +76,14 @@ fun HomeScreen(listState: LazyListState, entry: FocusRequester, vm: HomeViewMode
     ) {
         // Le righe personali arrivano con la sincronizzazione dell'account: finché sono vuote non compaiono.
         itemsIndexed(ui.catalogRows, key = { _, row -> row.key }) { index, row ->
-            PosterRow(row, if (index == 0) entry else null)
+            PosterRow(row, if (index == 0) entry else null, onOpen)
         }
     }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PosterRow(row: CatalogRow, entry: FocusRequester? = null) {
+private fun PosterRow(row: CatalogRow, entry: FocusRequester? = null, onOpen: (MetaPreview, FocusRequester) -> Unit) {
     // Entrando in una riga il fuoco va sulla prima copertina (non su quella che sta sotto la scheda di
     // provenienza); tornandoci, sull'ultima che avevi lasciato.
     val own = remember { FocusRequester() }
@@ -96,17 +96,23 @@ private fun PosterRow(row: CatalogRow, entry: FocusRequester? = null) {
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             itemsIndexed(row.items, key = { _, it -> it.type + ":" + it.id }) { index, meta ->
-                PosterCard(meta, if (index == 0) Modifier.focusRequester(first) else Modifier)
+                PosterCard(meta, if (index == 0) Modifier.focusRequester(first) else Modifier, onOpen)
             }
         }
     }
 }
 
 @Composable
-private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier) {
+private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier, onOpen: (MetaPreview, FocusRequester) -> Unit) {
     val context = LocalContext.current
+    val self = remember { FocusRequester() }
     Column(Modifier.width(PosterWidth)) {
-        FocusCard(modifier.size(PosterWidth, PosterHeight), corner = 12.dp, glassFill = meta.poster.isNullOrBlank()) {
+        FocusCard(
+            modifier.focusRequester(self).size(PosterWidth, PosterHeight),
+            corner = 12.dp,
+            glassFill = meta.poster.isNullOrBlank(),
+            onClick = { onOpen(meta, self) },
+        ) {
             if (meta.poster.isNullOrBlank()) {
                 Text(
                     meta.name,

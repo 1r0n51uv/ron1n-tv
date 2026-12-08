@@ -53,6 +53,9 @@ import androidx.tv.material3.Text
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
 import it.ron1n.tv.ui.theme.TabIcons
+import it.ron1n.tv.ui.detail.DetailScreen
+import it.ron1n.tv.core.addons.MetaPreview
+import androidx.compose.runtime.LaunchedEffect
 import it.ron1n.tv.ui.theme.DpadSignal
 import it.ron1n.tv.ui.account.AccountScreen
 import it.ron1n.tv.ui.home.CalmPlaceholder
@@ -78,7 +81,9 @@ fun RonTvRoot() {
     var tab by rememberSaveable { mutableStateOf(TopTab.Home) }
     val homeList = rememberLazyListState()
     val scrolled by remember { derivedStateOf { homeList.firstVisibleItemIndex > 0 } }
-    val tabsVisible = !(tab == TopTab.Home && scrolled)
+    var detail by remember { mutableStateOf<MetaPreview?>(null) }
+    var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null
     val homeTabFocus = remember { FocusRequester() }
     // Dove va il fuoco premendo Giù dalla barra: la barra galleggia sopra il contenuto, quindi la ricerca
     // geometrica non basta e lo diciamo noi.
@@ -100,7 +105,11 @@ fun RonTvRoot() {
         ) { current ->
             Box(Modifier.fillMaxSize()) {
                 when (current) {
-                    TopTab.Home -> HomeScreen(listState = homeList, entry = homeEntry)
+                    TopTab.Home -> HomeScreen(
+                        listState = homeList,
+                        entry = homeEntry,
+                        onOpen = { meta, from -> returnFocus = from; detail = meta },
+                    )
                     else -> Box(Modifier.fillMaxSize().padding(top = TabBarSpace)) {
                         when (current) {
                             TopTab.Settings -> AccountScreen(entry = settingsEntry)
@@ -112,6 +121,13 @@ fun RonTvRoot() {
                     }
                 }
             }
+        }
+        detail?.let { meta ->
+            DetailScreen(preview = meta, onBack = { detail = null })
+        }
+        // Chiusa la scheda, il fuoco torna sulla copertina da cui l'avevi aperta.
+        LaunchedEffect(detail) {
+            if (detail == null) returnFocus?.let { runCatching { it.requestFocus() } }
         }
         // Sparisce e ricompare solo la capsula: dissolvenza, scorrimento in alto e leggera riduzione, in un
         // graphicsLayer (niente contenitore che si ridimensiona o ritaglia, quindi nessun riquadro intorno).

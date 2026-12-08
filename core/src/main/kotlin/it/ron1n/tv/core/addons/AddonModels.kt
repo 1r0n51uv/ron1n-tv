@@ -55,8 +55,17 @@ data class MetaDetail(
     val name: String = "",
     val poster: String? = null,
     val background: String? = null,
+    val logo: String? = null,
+    val description: String? = null,
+    val releaseInfo: String? = null,
+    val runtime: String? = null,
+    val genres: List<String> = emptyList(),
+    val imdbRating: String? = null,
     val videos: List<MetaVideo> = emptyList(),
-)
+) {
+    /** Le stagioni vere (lo 0 sono gli speciali, in fondo). */
+    val seasons: List<Int> get() = videos.mapNotNull { it.season }.distinct().sortedWith(compareBy({ it == 0 }, { it }))
+}
 
 @Serializable
 data class MetaVideo(
@@ -66,6 +75,9 @@ data class MetaVideo(
     val season: Int? = null,
     val episode: Int? = null,
     val released: String? = null,
+    val thumbnail: String? = null,
+    val overview: String? = null,
+    val description: String? = null,
 )
 
 @Serializable

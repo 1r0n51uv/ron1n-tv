@@ -112,6 +112,28 @@ class NuvioClient(
             .sortedBy { it.sortOrder }
     }
 
+    /** Gli avanzamenti di visione del profilo (uno solo in ron1n-tv). */
+    suspend fun watchProgress(accessToken: String, profileId: Int = 1): List<WatchProgressEntry> =
+        json.decodeFromString(post(PULL_WATCH_PROGRESS, buildJsonObject { put("p_profile_id", profileId) }, accessToken))
+
+    /** La libreria del profilo, a pagine. */
+    suspend fun library(accessToken: String, profileId: Int = 1, pageSize: Int = 200, maxItems: Int = 1000): List<LibraryEntry> {
+        val all = mutableListOf<LibraryEntry>()
+        var offset = 0
+        while (all.size < maxItems) {
+            val params = buildJsonObject {
+                put("p_profile_id", profileId)
+                put("p_limit", pageSize)
+                put("p_offset", offset)
+            }
+            val page = json.decodeFromString<List<LibraryEntry>>(post(PULL_LIBRARY, params, accessToken))
+            all += page
+            if (page.size < pageSize) break
+            offset += pageSize
+        }
+        return all
+    }
+
     private suspend fun get(endpoint: String, accessToken: String? = null): String = send(endpoint, null, accessToken)
 
     private suspend fun post(endpoint: String, body: JsonObject, accessToken: String? = null): String =
@@ -143,6 +165,8 @@ class NuvioClient(
         const val REGISTER_DEVICE = "/rest/v1/rpc/register_current_device"
         const val SYNC_OWNER = "/rest/v1/rpc/get_sync_owner"
         const val ADDONS = "/rest/v1/addons"
+        const val PULL_WATCH_PROGRESS = "/rest/v1/rpc/sync_pull_watch_progress"
+        const val PULL_LIBRARY = "/rest/v1/rpc/sync_pull_library"
 
         private val JSON_MEDIA = "application/json".toMediaType()
 

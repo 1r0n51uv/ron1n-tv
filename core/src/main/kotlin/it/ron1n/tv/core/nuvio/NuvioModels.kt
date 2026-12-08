@@ -83,3 +83,30 @@ data class AccountAddon(
     val enabled: Boolean = true,
     @SerialName("sort_order") val sortOrder: Int = 0,
 )
+
+/** Un avanzamento di visione dell'account (RPC sync_pull_watch_progress). */
+@Serializable
+data class WatchProgressEntry(
+    @SerialName("content_id") val contentId: String,
+    @SerialName("content_type") val contentType: String,
+    @SerialName("video_id") val videoId: String = "",
+    val season: Int? = null,
+    val episode: Int? = null,
+    val position: Long = 0,
+    val duration: Long = 0,
+    @SerialName("last_watched") val lastWatched: Long = 0,
+    @SerialName("progress_key") val progressKey: String = "",
+) {
+    val fraction: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+}
+
+/** Un titolo della libreria dell'account (RPC sync_pull_library). */
+@Serializable
+data class LibraryEntry(
+    @SerialName("content_id") val contentId: String,
+    @SerialName("content_type") val contentType: String,
+    val name: String = "",
+    val poster: String? = null,
+    val background: String? = null,
+    @SerialName("added_at") val addedAt: Long = 0,
+)

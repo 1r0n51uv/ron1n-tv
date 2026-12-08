@@ -161,3 +161,25 @@ class AccountAddonsTest {
         assertEquals("Bearer at", request.getHeader("Authorization"))
     }
 }
+
+class AccountSyncPullTest {
+    private val fake = FakeNuvio()
+
+    @After
+    fun tearDown() = fake.close()
+
+    @Test
+    fun `avanzamenti e libreria del profilo 1, a pagine`() = kotlinx.coroutines.test.runTest {
+        fake.on(NuvioClient.PULL_WATCH_PROGRESS, body = """[{"content_id":"tt1","content_type":"movie","video_id":"tt1","position":10,"duration":100,"last_watched":5,"progress_key":"tt1","user_id":"u","extra":1}]""")
+        fake.on(NuvioClient.PULL_LIBRARY, body = (1..2).joinToString(",", "[", "]") { """{"content_id":"tt$it","content_type":"series","name":"S$it"}""" })
+        fake.on(NuvioClient.PULL_LIBRARY, body = """[{"content_id":"tt9","content_type":"movie"}]""")
+        val client = fake.client()
+
+        assertEquals(0.1f, client.watchProgress("at").single().fraction, 0.001f)
+        assertEquals(listOf("tt1", "tt2", "tt9"), client.library("at", pageSize = 2).map { it.contentId })
+
+        val bodies = fake.requestsTo(NuvioClient.PULL_LIBRARY).map { it.jsonBody().toString() }
+        assertEquals(listOf("""{"p_profile_id":1,"p_limit":2,"p_offset":0}""", """{"p_profile_id":1,"p_limit":2,"p_offset":2}"""), bodies)
+        assertEquals("Bearer at", fake.requestsTo(NuvioClient.PULL_WATCH_PROGRESS).single().getHeader("Authorization"))
+    }
+}

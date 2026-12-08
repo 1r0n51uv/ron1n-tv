@@ -62,7 +62,9 @@ class AppGraph(context: Context) {
     val client = NuvioClient(config)
     val account = NuvioAccount(client, PrefsSessionStore(prefs))
     val qrLogin = QrLogin(client)
-    val homeCatalogs = HomeCatalogs(AddonClient())
+    val addonClient = AddonClient()
+    val homeCatalogs = HomeCatalogs(addonClient)
+    val personalRows = it.ron1n.tv.core.account.PersonalRows(client, account, addonClient)
 
     /**
      * Gli addon da cui prendere le righe della Home: quelli attivi dell'account, nell'ordine dell'app Nuvio;

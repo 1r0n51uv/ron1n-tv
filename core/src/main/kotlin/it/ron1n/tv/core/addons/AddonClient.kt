@@ -27,6 +27,12 @@ class AddonClient(
         return json.decodeFromString<CatalogResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).metas
     }
 
+    /** I dettagli di un titolo (episodi compresi); null se l'addon non lo conosce. */
+    suspend fun meta(addonUrl: String, type: String, id: String): MetaDetail? {
+        val path = "/meta/${encodePath(type)}/${encodePath(id)}.json"
+        return json.decodeFromString<MetaResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).meta
+    }
+
     private suspend fun get(url: String): String = withContext(io) {
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         http.newCall(request).execute().use { response ->

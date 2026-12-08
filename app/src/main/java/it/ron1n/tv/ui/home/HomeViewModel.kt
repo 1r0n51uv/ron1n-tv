@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 data class HomeUi(
@@ -27,12 +29,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Ricarica quando si entra o si esce dall'account: cambiano gli addon.
         viewModelScope.launch {
-            graph.account.session.map { it?.userId to (it != null) }.distinctUntilChanged().collectLatest { (_, signedIn) ->
+            graph.account.session.map { it?.userId to (it != null) }.distinctUntilChanged().collectLatest { (_, signedIn) -> coroutineScope {
                 _ui.value = _ui.value.copy(loading = true, signedIn = signedIn)
+                // Prima le righe personali (se c'è l'account), poi i cataloghi degli addon.
+                val personal = async { if (signedIn) graph.personalRows.load() else emptyList() }
                 val catalogs = graph.homeCatalogs.catalogs(graph.homeAddonUrls())
                 val rows = graph.homeCatalogs.rows(catalogs)
-                _ui.value = HomeUi(loading = false, signedIn = signedIn, catalogRows = rows)
-            }
+                _ui.value = HomeUi(loading = false, signedIn = signedIn, catalogRows = personal.await() + rows)
+            } }
         }
     }
 }

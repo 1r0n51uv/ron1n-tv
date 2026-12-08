@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -118,6 +120,7 @@ private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier) {
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+                meta.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter)) }
             }
         }
         Text(
@@ -127,6 +130,9 @@ private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp),
         )
+        meta.subtitle?.let {
+            Text(it, style = TvType.Caption.copy(color = TvColors.TextTertiary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -166,5 +172,15 @@ fun ActivityIndicator(size: androidx.compose.ui.unit.Dp = 36.dp) {
                 cap = StrokeCap.Round,
             )
         }
+    }
+}
+
+/** La barretta di avanzamento di tvOS in fondo alla copertina. */
+@Composable
+private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxWidth().height(14.dp).padding(horizontal = 10.dp, vertical = 5.dp)) {
+        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
+        drawRoundRect(androidx.compose.ui.graphics.Color(0x66000000), cornerRadius = r)
+        drawRoundRect(TvColors.Text, size = size.copy(width = size.width * fraction.coerceIn(0.03f, 1f)), cornerRadius = r)
     }
 }

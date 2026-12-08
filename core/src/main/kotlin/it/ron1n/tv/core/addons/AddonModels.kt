@@ -42,7 +42,34 @@ data class MetaPreview(
     val posterShape: String? = null,
     val releaseInfo: String? = null,
     @SerialName("imdbRating") val imdbRating: String? = null,
+    /** Riga sotto il titolo, per le righe personali (es. "S2 E5"). Non arriva dagli addon. */
+    val subtitle: String? = null,
+    /** Avanzamento 0..1 per Continua a guardare. Non arriva dagli addon. */
+    val progress: Float? = null,
 )
+
+@Serializable
+data class MetaDetail(
+    val id: String,
+    val type: String,
+    val name: String = "",
+    val poster: String? = null,
+    val background: String? = null,
+    val videos: List<MetaVideo> = emptyList(),
+)
+
+@Serializable
+data class MetaVideo(
+    val id: String = "",
+    val title: String? = null,
+    val name: String? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val released: String? = null,
+)
+
+@Serializable
+internal data class MetaResponse(val meta: MetaDetail? = null)
 
 @Serializable
 internal data class CatalogResponse(val metas: List<MetaPreview> = emptyList())

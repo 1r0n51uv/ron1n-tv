@@ -207,7 +207,12 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
                         },
                         modifier = Modifier
                             .onPlaced { bounds[item] = it.positionInParent().x to it.size.width.toFloat() }
-                            .focusRequester(requesters.getValue(item)),
+                            .focusRequester(requesters.getValue(item))
+                            // La barra è circolare: Destra su Impostazioni torna a Home, Sinistra su Home va a Impostazioni.
+                            .focusProperties {
+                                if (item == TopTab.entries.last()) this.right = requesters.getValue(TopTab.entries.first())
+                                if (item == TopTab.entries.first()) this.left = requesters.getValue(TopTab.entries.last())
+                            },
                     )
                 }
             }

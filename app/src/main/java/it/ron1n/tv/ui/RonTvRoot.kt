@@ -1,7 +1,9 @@
 package it.ron1n.tv.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -17,8 +19,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,6 +59,7 @@ import it.ron1n.tv.ui.home.HomeScreen
 import it.ron1n.tv.ui.theme.TvColors
 import it.ron1n.tv.ui.theme.TvType
 import it.ron1n.tv.ui.theme.tvBackdrop
+import it.ron1n.tv.ui.theme.glass
 
 /** Le schede: icona lineare accanto al nome; Cerca e Impostazioni solo icona, come su tvOS. */
 enum class TopTab(val label: String, val icon: ImageVector, val iconOnly: Boolean = false) {
@@ -84,39 +85,58 @@ fun RonTvRoot() {
         runCatching { homeTabFocus.requestFocus() }
     }
 
+    // La barra galleggia sopra il contenuto: nessuna fascia dietro, solo la capsula di vetro.
     Box(Modifier.fillMaxSize().tvBackdrop()) {
-        Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = tabsVisible,
-                enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it },
-                exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it },
-            ) {
-                TabBar(selected = tab, onSelect = { tab = it }, homeFocus = homeTabFocus)
-            }
-            // Cambio scheda in dissolvenza, come su tvOS.
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = { fadeIn(tween(240, delayMillis = 60)) togetherWith fadeOut(tween(160)) },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                label = "tab",
-            ) { current ->
-                Box(Modifier.fillMaxSize()) {
-                    when (current) {
-                        TopTab.Home -> HomeScreen(listState = homeList)
-                        TopTab.Settings -> AccountScreen()
-                        TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
-                        TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
-                        TopTab.Live -> CalmPlaceholder("La TV in diretta arriva nei prossimi passi.")
-                        TopTab.Search -> CalmPlaceholder("La ricerca arriva nei prossimi passi.")
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { fadeIn(tween(240, delayMillis = 60)) togetherWith fadeOut(tween(160)) },
+            modifier = Modifier.fillMaxSize(),
+            label = "tab",
+        ) { current ->
+            Box(Modifier.fillMaxSize()) {
+                when (current) {
+                    TopTab.Home -> HomeScreen(listState = homeList)
+                    else -> Box(Modifier.fillMaxSize().padding(top = TabBarSpace)) {
+                        when (current) {
+                            TopTab.Settings -> AccountScreen()
+                            TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
+                            TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
+                            TopTab.Live -> CalmPlaceholder("La TV in diretta arriva nei prossimi passi.")
+                            else -> CalmPlaceholder("La ricerca arriva nei prossimi passi.")
+                        }
                     }
                 }
             }
         }
+        // Sparisce e ricompare solo la capsula: dissolvenza, scorrimento in alto e leggera riduzione, in un
+        // graphicsLayer (niente contenitore che si ridimensiona o ritaglia, quindi nessun riquadro intorno).
+        val shown by animateFloatAsState(
+            targetValue = if (tabsVisible) 1f else 0f,
+            animationSpec = tween(280, easing = FastOutSlowInEasing),
+            label = "tabs",
+        )
+        Box(
+            Modifier
+                .graphicsLayer {
+                    alpha = shown
+                    translationY = -(1f - shown) * 40.dp.toPx()
+                    val s = 0.94f + 0.06f * shown
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                .focusProperties { canFocus = tabsVisible },
+        ) {
+            TabBar(selected = tab, onSelect = { tab = it }, homeFocus = homeTabFocus)
+        }
     }
 }
 
+/** Lo spazio in alto occupato dalla barra delle schede. */
+val TabBarSpace = 84.dp
+
 /**
- * La barra delle schede: niente capsula dietro, solo le schede. Una sola piastra scivola sotto la scheda a
+ * La barra delle schede: una capsula di vetro che galleggia sul contenuto. Una sola piastra scivola sotto la scheda a
  * fuoco (bianca) o, quando il fuoco è sotto, resta discreta sulla scheda aperta.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -132,7 +152,13 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
     val platter by animateColorAsState(if (barFocused) TvColors.Focus else TvColors.Separator, tween(200), label = "platter")
 
     Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.onFocusChanged { barFocused = it.hasFocus }.focusRestorer(homeFocus)) {
+        Box(
+            Modifier
+                .glass(RoundedCornerShape(50))
+                .padding(6.dp)
+                .onFocusChanged { barFocused = it.hasFocus }
+                .focusRestorer(homeFocus),
+        ) {
             if (width > 0f) {
                 Box(
                     Modifier

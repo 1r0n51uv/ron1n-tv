@@ -68,7 +68,7 @@ fun HomeScreen(listState: LazyListState, vm: HomeViewModel = viewModel()) {
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(top = 28.dp, bottom = 64.dp),
+        contentPadding = PaddingValues(top = it.ron1n.tv.ui.TabBarSpace + 20.dp, bottom = 64.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
         modifier = Modifier.fillMaxSize(),
     ) {

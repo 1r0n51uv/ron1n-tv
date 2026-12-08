@@ -1,0 +1,223 @@
+package it.ron1n.tv.ui.theme
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+/*
+ * Il vetro tvOS simulato. Fire OS 8 (API 30) non ha blur dal vivo (RenderEffect da API 31) né shader AGSL
+ * (API 33): il vetro è una tinta scura traslucida su uno sfondo già morbido, con la luce in alto, il bordo
+ * illuminato e, sulle card a fuoco, il riflesso. Intensità fissa, la più carica (c0n50le: "Liquid").
+ */
+object Glass {
+    val Tint = Color(0xB31E1E1E)
+    val TintFocused = Color(0xCC2C2C2E)
+    val Sheen = Brush.verticalGradient(
+        0f to Color(0x40FFFFFF),
+        0.35f to Color(0x10FFFFFF),
+        0.6f to Color(0x00FFFFFF),
+        1f to Color(0x0CFFFFFF),
+    )
+    val Rim = Brush.linearGradient(
+        0f to Color(0x59FFFFFF),
+        0.35f to Color(0x12FFFFFF),
+        0.65f to Color(0x08FFFFFF),
+        1f to Color(0x33FFFFFF),
+        start = Offset.Zero,
+        end = Offset.Infinite,
+    )
+    val RimFocused = Brush.linearGradient(
+        0f to Color(0xA6FFFFFF),
+        0.4f to Color(0x26FFFFFF),
+        1f to Color(0x59FFFFFF),
+        start = Offset.Zero,
+        end = Offset.Infinite,
+    )
+    const val FOCUS_SCALE = 1.05f
+    const val MAX_TILT_DEG = 6f
+}
+
+/** Lo sfondo: scuro, con una luce ambiente morbida in basso (già "sfocata", disegnata una volta). */
+fun Modifier.tvBackdrop(): Modifier = drawWithCache {
+    val ambient = Brush.radialGradient(
+        0f to Color(0x40343438),
+        1f to TvColors.Backdrop,
+        center = Offset(size.width * 0.5f, size.height * 0.95f),
+        radius = size.maxDimension * 0.75f,
+    )
+    val glow = Brush.radialGradient(
+        0f to Color(0x1A5A6A8A),
+        1f to Color.Transparent,
+        center = Offset(size.width * 0.15f, size.height * 0.1f),
+        radius = size.maxDimension * 0.45f,
+    )
+    onDrawBehind {
+        drawRect(TvColors.Backdrop)
+        drawRect(ambient)
+        drawRect(glow)
+    }
+}
+
+/** Un pannello di vetro: tinta, luce in alto, bordo illuminato. */
+fun Modifier.glass(shape: Shape, focused: Boolean = false): Modifier = this
+    .clip(shape)
+    .background(if (focused) Glass.TintFocused else Glass.Tint, shape)
+    .background(Glass.Sheen, shape)
+    .border(1.dp, if (focused) Glass.RimFocused else Glass.Rim, shape)
+
+@Composable
+fun GlassPanel(
+    modifier: Modifier = Modifier,
+    corner: Dp = 24.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(modifier.glass(RoundedCornerShape(corner)), content = content)
+}
+
+/**
+ * L'ultima freccia premuta sul telecomando: la card a fuoco si inclina da quella parte e torna dritta,
+ * come la parallasse di tvOS che segue il dito sul touchpad.
+ */
+object DpadSignal {
+    private val _dx = mutableIntStateOf(0)
+    private val _dy = mutableIntStateOf(0)
+    private val _stamp = mutableLongStateOf(0L)
+    val dx: Int get() = _dx.intValue
+    val dy: Int get() = _dy.intValue
+    val stamp: Long get() = _stamp.longValue
+
+    fun push(dx: Int, dy: Int) {
+        _dx.intValue = dx
+        _dy.intValue = dy
+        _stamp.longValue = _stamp.longValue + 1
+    }
+}
+
+/**
+ * La card tvOS: a fuoco si ingrandisce del 5%, si solleva con l'ombra, si inclina verso la freccia
+ * premuta e mostra il riflesso che scorre con l'inclinazione. Tutto in graphicsLayer: niente ricomposizioni
+ * mentre anima, per i 2 GB della TV.
+ */
+@Composable
+fun FocusCard(
+    modifier: Modifier = Modifier,
+    corner: Dp = 16.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.(focused: Boolean) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (focused) Glass.FOCUS_SCALE else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+        label = "scale",
+    )
+    val tiltX = remember { Animatable(0f) }
+    val tiltY = remember { Animatable(0f) }
+    val stamp = DpadSignal.stamp
+
+    LaunchedEffect(stamp, focused) {
+        if (!focused) {
+            coroutineScope {
+                launch { tiltX.animateTo(0f, tween(180)) }
+                launch { tiltY.animateTo(0f, tween(180)) }
+            }
+            return@LaunchedEffect
+        }
+        // Verso la freccia, poi di nuovo dritta con una molla morbida.
+        val toX = -DpadSignal.dy * Glass.MAX_TILT_DEG
+        val toY = DpadSignal.dx * Glass.MAX_TILT_DEG
+        coroutineScope {
+            launch {
+                tiltX.animateTo(toX, tween(120))
+                tiltX.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow))
+            }
+            launch {
+                tiltY.animateTo(toY, tween(120))
+                tiltY.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow))
+            }
+        }
+    }
+
+    val shape = RoundedCornerShape(corner)
+    Box(
+        modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationX = tiltX.value
+                rotationY = tiltY.value
+                cameraDistance = 14f * density
+            }
+            .shadow(if (focused) 24.dp else 0.dp, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+            .glass(shape, focused)
+            .drawWithCache {
+                onDrawWithContent {
+                    drawContent()
+                    if (focused) {
+                        // Il riflesso: una lama di luce che si sposta con l'inclinazione.
+                        val shift = (tiltY.value - tiltX.value) / Glass.MAX_TILT_DEG
+                        val w = size.width
+                        val h = size.height
+                        drawRect(
+                            Brush.linearGradient(
+                                0f to Color(0x40FFFFFF),
+                                0.4f to Color(0x0DFFFFFF),
+                                0.7f to Color(0x00FFFFFF),
+                                start = Offset(w * (0.0f - 0.25f * shift), 0f),
+                                end = Offset(w * (0.9f - 0.25f * shift), h),
+                            ),
+                        )
+                    }
+                }
+            }
+            .onKeyEvent { event ->
+                val select = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+                if (select && event.type == KeyEventType.KeyUp && onClick != null) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .focusable(interactionSource = interaction),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(focused)
+    }
+}

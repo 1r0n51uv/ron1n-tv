@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Solo scuro: la finestra nasce già del colore di fondo tvOS, niente lampo bianco all'avvio. -->
+    <style name="Theme.RonTv" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/backdrop</item>
+        <item name="android:statusBarColor">@color/backdrop</item>
+        <item name="android:navigationBarColor">@color/backdrop</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <color name="backdrop">#FF0F0F10</color>
+</resources>

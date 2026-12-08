@@ -35,7 +35,11 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.vector.ImageVector
+import it.ron1n.tv.ui.theme.TabIcons
 import it.ron1n.tv.ui.account.AccountScreen
 import it.ron1n.tv.ui.home.CalmPlaceholder
 import it.ron1n.tv.ui.home.HomeScreen
@@ -44,8 +48,14 @@ import it.ron1n.tv.ui.theme.TvType
 import it.ron1n.tv.ui.theme.glass
 import it.ron1n.tv.ui.theme.tvBackdrop
 
-enum class TopTab(val label: String) {
-    Home("Home"), Movies("Film"), Series("Serie"), Live("TV"), Search("Cerca"), Settings("Impostazioni")
+/** Le schede: icona lineare accanto al nome; Cerca e Impostazioni solo icona, come su tvOS. */
+enum class TopTab(val label: String, val icon: ImageVector, val iconOnly: Boolean = false) {
+    Home("Home", TabIcons.Home),
+    Movies("Film", TabIcons.Film),
+    Series("Serie", TabIcons.Series),
+    Live("TV", TabIcons.Live),
+    Search("Cerca", TabIcons.Search, iconOnly = true),
+    Settings("Impostazioni", TabIcons.Settings, iconOnly = true),
 }
 
 /** Schede testuali in alto (niente barra laterale), che spariscono scorrendo la Home. */
@@ -99,7 +109,7 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
         ) {
             TopTab.entries.forEach { item ->
                 TabItem(
-                    label = item.label,
+                    tab = item,
                     selected = item == selected,
                     // Come su tvOS, la scheda si apre appena riceve il fuoco.
                     onFocused = { onSelect(item) },
@@ -111,7 +121,7 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
 }
 
 @Composable
-private fun TabItem(label: String, selected: Boolean, onFocused: () -> Unit, modifier: Modifier = Modifier) {
+private fun TabItem(tab: TopTab, selected: Boolean, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(50)
@@ -132,17 +142,21 @@ private fun TabItem(label: String, selected: Boolean, onFocused: () -> Unit, mod
                 },
                 shape,
             )
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(horizontal = if (tab.iconOnly) 12.dp else 18.dp, vertical = 8.dp),
     ) {
-        Text(
-            text = label,
-            style = TvType.Tab.copy(
-                color = when {
-                    focused -> TvColors.FocusText
-                    selected -> TvColors.Text
-                    else -> TvColors.TextSecondary
-                },
-            ),
-        )
+        val color = when {
+            focused -> TvColors.FocusText
+            selected -> TvColors.Text
+            else -> TvColors.TextSecondary
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = if (tab.iconOnly) tab.label else null,
+                tint = color,
+                modifier = Modifier.size(20.dp),
+            )
+            if (!tab.iconOnly) Text(text = tab.label, style = TvType.Tab.copy(color = color))
+        }
     }
 }

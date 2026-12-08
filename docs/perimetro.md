@@ -10,6 +10,7 @@
 - Login con QR e registrazione del dispositivo come in ron1n-nuvio. Nome client registrato: "Nuvio TV".
 - Account condiviso: libreria, Continua a guardare, progressi e visti. Niente Trakt né Simkl.
 - Addon in stile Stremio letti dall'account; si gestiscono solo nell'app Nuvio (sola lettura qui).
+- Plugin di Nuvio (raccolte di scraper JavaScript): le raccolte si leggono dall'account (tabella plugins), ogni scraper è acceso con le impostazioni predefinite, nessuna schermata di configurazione. Motore QuickJS con la logica di ron1n-nuvio (core/plugin); le estensioni DEX solo se servono. Si implementa con il blocco fonti e Play. (Decisione del 2026-12-08.)
 - NUVIO_SUPABASE_URL e NUVIO_SUPABASE_ANON_KEY solo in local.properties sul mini PC.
 
 ## Contenuti
@@ -24,6 +25,8 @@
 ## Home e navigazione
 - Schede testuali in alto che spariscono scorrendo (niente barra laterale).
 - Solo righe, niente Top Shelf: Continua a guardare, Nuovi episodi, In arrivo (settimana), fascia sport. Niente Suggeriti AI.
+- Sotto le righe personali, le righe dei cataloghi degli addon come in Nuvio (Popolari, Più votati e i cataloghi degli addon dell'account, nell'ordine dell'account). Prima del login si usa Cinemeta pubblico. La Home non è mai vuota: le righe senza contenuti non si mostrano. (Decisione del 2026-12-08.)
+- Schede con un'icona lineare in stile SF Symbols accanto al nome; Cerca e Impostazioni solo icona, come su tvOS.
 - All'avvio riapre dove l'avevi lasciata; se eri nel player: scheda del titolo con Riprendi a fuoco (per un canale, la guida su quel canale), senza ripartire da sola.
 
 ## Player

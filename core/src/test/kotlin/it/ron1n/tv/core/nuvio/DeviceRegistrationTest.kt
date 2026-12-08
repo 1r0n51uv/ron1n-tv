@@ -137,3 +137,27 @@ class DeviceRegistrationTest {
         assertFalse(session().toString().contains("at-0"))
     }
 }
+
+class AccountAddonsTest {
+    private val fake = FakeNuvio()
+
+    @After
+    fun tearDown() = fake.close()
+
+    @Test
+    fun `addon dell'account in ordine, per il proprietario dei dati`() = kotlinx.coroutines.test.runTest {
+        fake.on(NuvioClient.SYNC_OWNER, body = "\"owner-1\"")
+        val client = fake.client()
+        assertEquals("owner-1", client.syncOwner("at"))
+
+        val path = NuvioClient.ADDONS + "?select=url,name,enabled,sort_order&user_id=eq.owner-1&profile_id=eq.1&order=sort_order.asc"
+        fake.on(path, body = """[{"url":"b","sort_order":2},{"url":"a","sort_order":1,"enabled":false}]""")
+        val addons = client.accountAddons("at", "owner-1")
+
+        assertEquals(listOf("a", "b"), addons.map { it.url })
+        assertEquals(false, addons[0].enabled)
+        val request = fake.requestsTo(path).single()
+        assertEquals("GET", request.method)
+        assertEquals("Bearer at", request.getHeader("Authorization"))
+    }
+}

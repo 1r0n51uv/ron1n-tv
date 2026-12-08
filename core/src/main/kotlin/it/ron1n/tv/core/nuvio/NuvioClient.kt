@@ -99,7 +99,25 @@ class NuvioClient(
         post(REGISTER_DEVICE, params, accessToken)
     }
 
+    /** Il proprietario dei dati sincronizzati (RPC get_sync_owner): può differire dall'utente con account collegati. */
+    suspend fun syncOwner(accessToken: String): String =
+        json.decodeFromString<String>(post(SYNC_OWNER, buildJsonObject { }, accessToken))
+
+    /** Gli addon dell'account, nell'ordine dell'app Nuvio. Sola lettura: si gestiscono solo lì. */
+    suspend fun accountAddons(accessToken: String, ownerId: String, profileId: Int = 1): List<AccountAddon> {
+        val query = "?select=url,name,enabled,sort_order" +
+            "&user_id=eq." + java.net.URLEncoder.encode(ownerId, "UTF-8") +
+            "&profile_id=eq.$profileId&order=sort_order.asc"
+        return json.decodeFromString<List<AccountAddon>>(get(ADDONS + query, accessToken))
+            .sortedBy { it.sortOrder }
+    }
+
+    private suspend fun get(endpoint: String, accessToken: String? = null): String = send(endpoint, null, accessToken)
+
     private suspend fun post(endpoint: String, body: JsonObject, accessToken: String? = null): String =
+        send(endpoint, body, accessToken)
+
+    private suspend fun send(endpoint: String, body: JsonObject?, accessToken: String?): String =
         withContext(io) {
             check(config.isConfigured) { "Nuvio non configurato: mancano URL e chiave in local.properties" }
             val request = Request.Builder()
@@ -107,7 +125,7 @@ class NuvioClient(
                 .header("apikey", config.anonKey)
                 .header("Accept", "application/json")
                 .apply { if (!accessToken.isNullOrBlank()) header("Authorization", "Bearer $accessToken") }
-                .post(body.toString().toRequestBody(JSON_MEDIA))
+                .apply { if (body != null) post(body.toString().toRequestBody(JSON_MEDIA)) }
                 .build()
             http.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
@@ -123,6 +141,8 @@ class NuvioClient(
         const val EXCHANGE_TV_LOGIN = "/functions/v1/tv-logins-exchange"
         const val REFRESH = "/auth/v1/token?grant_type=refresh_token"
         const val REGISTER_DEVICE = "/rest/v1/rpc/register_current_device"
+        const val SYNC_OWNER = "/rest/v1/rpc/get_sync_owner"
+        const val ADDONS = "/rest/v1/addons"
 
         private val JSON_MEDIA = "application/json".toMediaType()
 

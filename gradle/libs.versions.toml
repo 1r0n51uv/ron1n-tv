@@ -10,6 +10,7 @@ activityCompose = "1.11.0"
 lifecycle = "2.8.7"
 coreKtx = "1.15.0"
 zxing = "3.5.3"
+coil = "3.3.0"
 junit = "4.13.2"
 
 [libraries]
@@ -29,6 +30,8 @@ compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 tv-material = { module = "androidx.tv:tv-material", version.ref = "tvMaterial" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 [plugins]

@@ -74,3 +74,12 @@ data class NuvioSession(
         )
     }
 }
+
+/** Un addon installato nell'account Nuvio (tabella addons). */
+@Serializable
+data class AccountAddon(
+    val url: String,
+    val name: String? = null,
+    val enabled: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+)

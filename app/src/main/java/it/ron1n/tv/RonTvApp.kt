@@ -19,9 +19,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.request.crossfade
+import okio.Path.Companion.toOkioPath
+import it.ron1n.tv.core.addons.AddonClient
+import it.ron1n.tv.core.addons.CINEMETA_URL
+import it.ron1n.tv.core.addons.HomeCatalogs
 
 /** Le poche dipendenze dell'app, create a mano: niente Hilt. */
-class RonTvApp : Application() {
+class RonTvApp : Application(), SingletonImageLoader.Factory {
     lateinit var graph: AppGraph
         private set
 
@@ -29,6 +39,14 @@ class RonTvApp : Application() {
         super.onCreate()
         graph = AppGraph(this)
     }
+
+    /** Copertine: cache in memoria contenuta (2 GB di RAM) e cache su disco per le riaperture. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+            .diskCache { DiskCache.Builder().directory(cacheDir.resolve("posters").toOkioPath()).maxSizeBytes(150L * 1024 * 1024).build() }
+            .crossfade(true)
+            .build()
 }
 
 class AppGraph(context: Context) {
@@ -44,6 +62,22 @@ class AppGraph(context: Context) {
     val client = NuvioClient(config)
     val account = NuvioAccount(client, PrefsSessionStore(prefs))
     val qrLogin = QrLogin(client)
+    val homeCatalogs = HomeCatalogs(AddonClient())
+
+    /**
+     * Gli addon da cui prendere le righe della Home: quelli attivi dell'account, nell'ordine dell'app Nuvio;
+     * senza login (o se l'account non risponde) Cinemeta, pubblico.
+     */
+    suspend fun homeAddonUrls(): List<String> {
+        if (!config.isConfigured || account.session.value == null) return listOf(CINEMETA_URL)
+        val urls = runCatching {
+            account.withToken { token ->
+                val owner = runCatching { client.syncOwner(token) }.getOrNull() ?: account.session.value?.userId
+                if (owner == null) emptyList() else client.accountAddons(token, owner).filter { it.enabled }.map { it.url }
+            }
+        }.getOrNull().orEmpty()
+        return urls.ifEmpty { listOf(CINEMETA_URL) }
+    }
 
     private val metadata = deviceClientMetadata(
         configuredName = runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull(),

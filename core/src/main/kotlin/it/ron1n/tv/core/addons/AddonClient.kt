@@ -1,0 +1,52 @@
+package it.ron1n.tv.core.addons
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/** Legge manifest e cataloghi degli addon (sola lettura, come previsto dal perimetro). */
+class AddonClient(
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build(),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
+
+    suspend fun manifest(addonUrl: String): AddonManifest =
+        json.decodeFromString(get(addonBaseUrl(addonUrl) + "/manifest.json" + addonQuery(addonUrl)))
+
+    suspend fun catalog(addonUrl: String, type: String, catalogId: String): List<MetaPreview> {
+        val path = "/catalog/${encodePath(type)}/${encodePath(catalogId)}.json"
+        return json.decodeFromString<CatalogResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).metas
+    }
+
+    private suspend fun get(url: String): String = withContext(io) {
+        val request = Request.Builder().url(url).header("Accept", "application/json").build()
+        http.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw AddonException(url.substringBefore('?'), response.code)
+            text
+        }
+    }
+
+    private fun encodePath(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+}
+
+class AddonException(val url: String, val statusCode: Int) : Exception("Addon $url: HTTP $statusCode")
+
+/** L'indirizzo base dell'addon, senza /manifest.json né query (come canonicalizeUrl di Nuvio). */
+fun addonBaseUrl(url: String): String {
+    val path = url.trim().substringBefore('?').trimEnd('/')
+    return if (path.endsWith("/manifest.json", ignoreCase = true)) path.dropLast("/manifest.json".length).trimEnd('/') else path
+}
+
+private fun addonQuery(url: String): String = url.trim().substringAfter('?', "").let { if (it.isBlank()) "" else "?$it" }
+
+const val CINEMETA_URL = "https://v3-cinemeta.strem.io/manifest.json"

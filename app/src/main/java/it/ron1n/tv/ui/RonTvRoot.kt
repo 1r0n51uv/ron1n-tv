@@ -54,6 +54,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
 import it.ron1n.tv.ui.theme.TabIcons
 import it.ron1n.tv.ui.detail.DetailScreen
+import it.ron1n.tv.ui.live.LivePlayer
+import it.ron1n.tv.ui.live.LiveScreen
+import it.ron1n.tv.core.iptv.LiveChannel
 import it.ron1n.tv.core.addons.MetaPreview
 import androidx.compose.runtime.LaunchedEffect
 import it.ron1n.tv.ui.theme.DpadSignal
@@ -83,12 +86,14 @@ fun RonTvRoot() {
     val scrolled by remember { derivedStateOf { homeList.firstVisibleItemIndex > 0 } }
     var detail by remember { mutableStateOf<MetaPreview?>(null) }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
-    val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null
+    var live by remember { mutableStateOf<Pair<List<LiveChannel>, Int>?>(null) }
+    val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null && live == null
     val homeTabFocus = remember { FocusRequester() }
     // Dove va il fuoco premendo Giù dalla barra: la barra galleggia sopra il contenuto, quindi la ricerca
     // geometrica non basta e lo diciamo noi.
     val homeEntry = remember { FocusRequester() }
     val settingsEntry = remember { FocusRequester() }
+    val liveEntry = remember { FocusRequester() }
 
     BackHandler(enabled = tab != TopTab.Home) {
         tab = TopTab.Home
@@ -115,13 +120,14 @@ fun RonTvRoot() {
                             TopTab.Settings -> AccountScreen(entry = settingsEntry)
                             TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
                             TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
-                            TopTab.Live -> CalmPlaceholder("La TV in diretta arriva nei prossimi passi.")
+                            TopTab.Live -> LiveScreen(entry = liveEntry, onPlay = { list, i -> live = list to i })
                             else -> CalmPlaceholder("La ricerca arriva nei prossimi passi.")
                         }
                     }
                 }
             }
         }
+        live?.let { (list, i) -> LivePlayer(channels = list, startIndex = i, onClose = { live = null }) }
         detail?.let { meta ->
             DetailScreen(preview = meta, onBack = { detail = null })
         }
@@ -155,6 +161,7 @@ fun RonTvRoot() {
                 down = when (tab) {
                     TopTab.Home -> homeEntry
                     TopTab.Settings -> settingsEntry
+                    TopTab.Live -> liveEntry
                     else -> FocusRequester.Cancel
                 },
             )

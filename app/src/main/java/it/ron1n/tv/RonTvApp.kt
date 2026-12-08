@@ -19,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import it.ron1n.tv.core.iptv.XtreamClient
+import it.ron1n.tv.core.iptv.XtreamConfig
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -49,7 +51,7 @@ class RonTvApp : Application(), SingletonImageLoader.Factory {
             .build()
 }
 
-class AppGraph(context: Context) {
+class AppGraph(private val context: Context) {
     private val prefs = context.getSharedPreferences("ron1n_tv", Context.MODE_PRIVATE)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -104,6 +106,23 @@ class AppGraph(context: Context) {
         scope.launch { registration.registerIfSignedIn(force) }
     }
 
+    /**
+     * La sorgente IPTV. Finché non c'è la pagina QR, arriva da un file iptv.json messo dal mini PC nella
+     * cartella dell'app (adb push): si importa una volta nelle preferenze e il file si cancella.
+     */
+    val iptvConfig: XtreamConfig? by lazy {
+        val json = Json { ignoreUnknownKeys = true }
+        val file = context.getExternalFilesDir(null)?.resolve("iptv.json")
+        if (file != null && file.exists()) {
+            runCatching { json.decodeFromString<XtreamConfig>(file.readText()) }.getOrNull()
+                ?.takeIf { it.isValid }
+                ?.let { prefs.edit().putString(KEY_IPTV, json.encodeToString(XtreamConfig.serializer(), it)).apply() }
+            file.delete()
+        }
+        prefs.getString(KEY_IPTV, null)?.let { runCatching { json.decodeFromString<XtreamConfig>(it) }.getOrNull() }
+    }
+    val xtream: XtreamClient? by lazy { iptvConfig?.let { XtreamClient(it) } }
+
     private fun installationId(): String {
         prefs.getString(KEY_INSTALLATION_ID, null)?.takeIf(::isValidInstallationId)?.let { return it }
         return generateInstallationId().also { prefs.edit().putString(KEY_INSTALLATION_ID, it).apply() }
@@ -111,6 +130,7 @@ class AppGraph(context: Context) {
 
     private companion object {
         const val KEY_INSTALLATION_ID = "installation_id"
+        const val KEY_IPTV = "iptv_source"
     }
 }
 

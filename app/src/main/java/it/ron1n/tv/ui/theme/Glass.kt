@@ -132,7 +132,16 @@ object DpadSignal {
     val dy: Int get() = _dy.intValue
     val stamp: Long get() = _stamp.longValue
 
+    /** Quando è stata premuta l'ultima freccia (uptime in ms). */
+    var lastPressAtMs: Long = 0L
+        private set
+
+    /** true se il fuoco si è appena mosso per una freccia del telecomando, non da solo. */
+    fun pressedRecently(windowMs: Long = 400L): Boolean =
+        android.os.SystemClock.uptimeMillis() - lastPressAtMs < windowMs
+
     fun push(dx: Int, dy: Int) {
+        lastPressAtMs = android.os.SystemClock.uptimeMillis()
         _dx.intValue = dx
         _dy.intValue = dy
         _stamp.longValue = _stamp.longValue + 1

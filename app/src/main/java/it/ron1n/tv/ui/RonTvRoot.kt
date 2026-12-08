@@ -53,6 +53,7 @@ import androidx.tv.material3.Text
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
 import it.ron1n.tv.ui.theme.TabIcons
+import it.ron1n.tv.ui.theme.DpadSignal
 import it.ron1n.tv.ui.account.AccountScreen
 import it.ron1n.tv.ui.home.CalmPlaceholder
 import it.ron1n.tv.ui.home.HomeScreen
@@ -194,7 +195,16 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
                         onPlatter = item == target,
                         dark = barFocused && item == target,
                         // Come su tvOS, la scheda si apre appena riceve il fuoco.
-                        onFocused = { focusedTab = item; onSelect(item) },
+                        onFocused = {
+                            focusedTab = item
+                            if (DpadSignal.pressedRecently() && (DpadSignal.dx != 0 || DpadSignal.dy == -1)) {
+                                onSelect(item)
+                            } else if (item != selected) {
+                                // Il fuoco è arrivato qui da solo (es. è sparito il pulsante che lo aveva):
+                                // non si cambia pagina, si torna sulla scheda aperta.
+                                runCatching { requesters.getValue(selected).requestFocus() }
+                            }
+                        },
                         modifier = Modifier
                             .onPlaced { bounds[item] = it.positionInParent().x to it.size.width.toFloat() }
                             .focusRequester(requesters.getValue(item)),

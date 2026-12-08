@@ -79,6 +79,10 @@ fun RonTvRoot() {
     val scrolled by remember { derivedStateOf { homeList.firstVisibleItemIndex > 0 } }
     val tabsVisible = !(tab == TopTab.Home && scrolled)
     val homeTabFocus = remember { FocusRequester() }
+    // Dove va il fuoco premendo Giù dalla barra: la barra galleggia sopra il contenuto, quindi la ricerca
+    // geometrica non basta e lo diciamo noi.
+    val homeEntry = remember { FocusRequester() }
+    val settingsEntry = remember { FocusRequester() }
 
     BackHandler(enabled = tab != TopTab.Home) {
         tab = TopTab.Home
@@ -95,10 +99,10 @@ fun RonTvRoot() {
         ) { current ->
             Box(Modifier.fillMaxSize()) {
                 when (current) {
-                    TopTab.Home -> HomeScreen(listState = homeList)
+                    TopTab.Home -> HomeScreen(listState = homeList, entry = homeEntry)
                     else -> Box(Modifier.fillMaxSize().padding(top = TabBarSpace)) {
                         when (current) {
-                            TopTab.Settings -> AccountScreen()
+                            TopTab.Settings -> AccountScreen(entry = settingsEntry)
                             TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
                             TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
                             TopTab.Live -> CalmPlaceholder("La TV in diretta arriva nei prossimi passi.")
@@ -127,7 +131,16 @@ fun RonTvRoot() {
                 }
                 .focusProperties { canFocus = tabsVisible },
         ) {
-            TabBar(selected = tab, onSelect = { tab = it }, homeFocus = homeTabFocus)
+            TabBar(
+                selected = tab,
+                onSelect = { tab = it },
+                homeFocus = homeTabFocus,
+                down = when (tab) {
+                    TopTab.Home -> homeEntry
+                    TopTab.Settings -> settingsEntry
+                    else -> FocusRequester.Cancel
+                },
+            )
         }
     }
 }
@@ -141,9 +154,12 @@ val TabBarSpace = 84.dp
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: FocusRequester) {
+private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: FocusRequester, down: FocusRequester) {
     var barFocused by remember { mutableStateOf(false) }
     var focusedTab by remember { mutableStateOf<TopTab?>(null) }
+    // Una richiesta di fuoco per scheda: se il fuoco rientra nella barra (anche perché è sparito il
+    // controllo che lo aveva), va sulla scheda aperta, non su Home, così la pagina non cambia da sola.
+    val requesters = remember { TopTab.entries.associateWith { if (it == TopTab.Home) homeFocus else FocusRequester() } }
     val bounds = remember { mutableStateMapOf<TopTab, Pair<Float, Float>>() }
     val target = if (barFocused) focusedTab ?: selected else selected
     val spec = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
@@ -157,7 +173,8 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
                 .glass(RoundedCornerShape(50))
                 .padding(6.dp)
                 .onFocusChanged { barFocused = it.hasFocus }
-                .focusRestorer(homeFocus),
+                .focusProperties { this.down = down }
+                .focusRestorer(requesters.getValue(selected)),
         ) {
             if (width > 0f) {
                 Box(
@@ -180,7 +197,7 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
                         onFocused = { focusedTab = item; onSelect(item) },
                         modifier = Modifier
                             .onPlaced { bounds[item] = it.positionInParent().x to it.size.width.toFloat() }
-                            .then(if (item == TopTab.Home) Modifier.focusRequester(homeFocus) else Modifier),
+                            .focusRequester(requesters.getValue(item)),
                     )
                 }
             }

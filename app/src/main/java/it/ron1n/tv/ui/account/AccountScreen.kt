@@ -13,11 +13,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import it.ron1n.tv.ui.home.ActivityIndicator
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -34,13 +42,13 @@ import it.ron1n.tv.ui.theme.TvType
 
 /** Impostazioni → Account Nuvio: login col QR, stato della registrazione, uscita. */
 @Composable
-fun AccountScreen(vm: AccountViewModel = viewModel()) {
+fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     BackHandler(enabled = ui.qr != null) { vm.cancelQrLogin() }
 
     Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp), contentAlignment = Alignment.TopCenter) {
-        GlassPanel(Modifier.width(720.dp), corner = 28.dp) {
+        GlassPanel(Modifier.width(720.dp).focusRequester(entry).focusGroup(), corner = 28.dp) {
             Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("Account Nuvio", style = TvType.Title)
                 when {
@@ -54,7 +62,7 @@ fun AccountScreen(vm: AccountViewModel = viewModel()) {
                         registered = ui.registered,
                         onSignOut = vm::signOut,
                     )
-                    ui.qr != null -> QrPanel(state = ui.qr!!, onRetry = vm::startQrLogin)
+                    ui.qr != null -> QrPanel(state = ui.qr!!, onRegenerate = vm::startQrLogin, onCancel = vm::cancelQrLogin)
                     else -> SignedOut(onSignIn = vm::startQrLogin)
                 }
             }
@@ -86,47 +94,86 @@ private fun SignedIn(email: String?, registered: Boolean?, onSignOut: () -> Unit
 }
 
 @Composable
-private fun QrPanel(state: QrLoginState, onRetry: () -> Unit) {
+private fun QrPanel(state: QrLoginState, onRegenerate: () -> Unit, onCancel: () -> Unit) {
     when (state) {
-        QrLoginState.Starting -> Text("Preparo il codice…", style = TvType.Body.copy(color = TvColors.TextSecondary))
+        QrLoginState.Starting -> {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                ActivityIndicator(28.dp)
+                Text("Preparo il codice…", style = TvType.Body.copy(color = TvColors.TextSecondary))
+            }
+            QrButtons(onRegenerate, onCancel, focusRegenerate = false)
+        }
         is QrLoginState.Waiting -> {
+            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(state) {
+                while (true) {
+                    now = System.currentTimeMillis()
+                    delay(1000)
+                }
+            }
+            val remainingS = state.expiresAtMs?.let { ((it - now) / 1000).coerceAtLeast(0) }
+            val expired = remainingS == 0L
             val bitmap = remember(state.url) { qrBitmap(state.url) }
+            val dim by animateFloatAsState(if (expired) 0.12f else 1f, tween(300), label = "dim")
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(220.dp).background(TvColors.Text, RoundedCornerShape(20.dp)).padding(12.dp),
+                    Modifier
+                        .size(220.dp)
+                        .graphicsLayer { alpha = dim }
+                        .background(TvColors.Text, RoundedCornerShape(20.dp))
+                        .padding(12.dp),
                 ) {
                     Image(bitmap = bitmap, contentDescription = "Codice QR per accedere", modifier = Modifier.fillMaxSize())
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Inquadra il codice con il telefono e approva l'accesso.", style = TvType.Body)
+                    Text(
+                        if (expired) "Il codice è scaduto: generane uno nuovo." else "Inquadra il codice con il telefono e approva l'accesso.",
+                        style = TvType.Body,
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text("Codice", style = TvType.Caption)
-                    Text(state.userCode, style = TvType.LargeTitle)
-                    Text("Indietro per annullare.", style = TvType.Caption)
+                    Text(state.userCode, style = TvType.LargeTitle.copy(color = if (expired) TvColors.TextTertiary else TvColors.Text))
+                    if (remainingS != null) {
+                        Text(
+                            if (expired) "Scaduto" else "Scade tra %d:%02d".format(remainingS / 60, remainingS % 60),
+                            style = TvType.Caption.copy(fontFeatureSettings = "tnum"),
+                        )
+                    }
                 }
             }
+            QrButtons(onRegenerate, onCancel, focusRegenerate = expired)
         }
-        QrLoginState.Expired -> Retry("Il codice è scaduto.", onRetry)
+        QrLoginState.Expired -> Retry("Il codice è scaduto.", onRegenerate, onCancel)
         is QrLoginState.Ended -> Retry(
             if (state.status == "used") "Il codice è già stato usato." else "Accesso annullato dal telefono.",
-            onRetry,
+            onRegenerate,
+            onCancel,
         )
-        is QrLoginState.Failed -> Retry("Non riesco a raggiungere Nuvio: ${state.message.take(160)}", onRetry)
+        is QrLoginState.Failed -> Retry("Non riesco a raggiungere Nuvio: ${state.message.take(160)}", onRegenerate, onCancel)
         is QrLoginState.SignedIn -> Text("Accesso eseguito.", style = TvType.Body)
     }
 }
 
+/** Rigenera e Annulla. Il fuoco resta sempre qui dentro: se sparisse, finirebbe sulla barra delle schede. */
 @Composable
-private fun Retry(message: String, onRetry: () -> Unit) {
-    Text(message, style = TvType.Body.copy(color = TvColors.TextSecondary))
-    PlatterButton("Nuovo codice", onRetry)
+private fun QrButtons(onRegenerate: () -> Unit, onCancel: () -> Unit, focusRegenerate: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        PlatterButton("Rigenera", onRegenerate, autoFocus = focusRegenerate, width = 200.dp)
+        PlatterButton("Annulla", onCancel, autoFocus = !focusRegenerate, width = 200.dp)
+    }
 }
 
 @Composable
-private fun PlatterButton(label: String, onClick: () -> Unit) {
+private fun Retry(message: String, onRegenerate: () -> Unit, onCancel: () -> Unit) {
+    Text(message, style = TvType.Body.copy(color = TvColors.TextSecondary))
+    QrButtons(onRegenerate, onCancel, focusRegenerate = true)
+}
+
+@Composable
+private fun PlatterButton(label: String, onClick: () -> Unit, autoFocus: Boolean = true, width: androidx.compose.ui.unit.Dp = 300.dp) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(label) { runCatching { focus.requestFocus() } }
-    FocusCard(Modifier.focusRequester(focus).height(52.dp).width(300.dp), corner = 26.dp, onClick = onClick) { focused ->
+    LaunchedEffect(label, autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
+    FocusCard(Modifier.focusRequester(focus).height(52.dp).width(width), corner = 26.dp, onClick = onClick) { focused ->
         Box(
             Modifier.fillMaxSize().background(if (focused) TvColors.Focus else TvColors.Scrim.copy(alpha = 0f), RoundedCornerShape(26.dp)),
             contentAlignment = Alignment.Center,

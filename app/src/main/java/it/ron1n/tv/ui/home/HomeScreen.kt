@@ -54,7 +54,7 @@ private val PosterHeight = 198.dp
  * non si mostrano.
  */
 @Composable
-fun HomeScreen(listState: LazyListState, vm: HomeViewModel = viewModel()) {
+fun HomeScreen(listState: LazyListState, entry: FocusRequester, vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     if (ui.catalogRows.isEmpty()) {
@@ -73,16 +73,19 @@ fun HomeScreen(listState: LazyListState, vm: HomeViewModel = viewModel()) {
         modifier = Modifier.fillMaxSize(),
     ) {
         // Le righe personali arrivano con la sincronizzazione dell'account: finché sono vuote non compaiono.
-        items(ui.catalogRows, key = { it.key }) { row -> PosterRow(row) }
+        itemsIndexed(ui.catalogRows, key = { _, row -> row.key }) { index, row ->
+            PosterRow(row, if (index == 0) entry else null)
+        }
     }
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PosterRow(row: CatalogRow) {
+private fun PosterRow(row: CatalogRow, entry: FocusRequester? = null) {
     // Entrando in una riga il fuoco va sulla prima copertina (non su quella che sta sotto la scheda di
     // provenienza); tornandoci, sull'ultima che avevi lasciato.
-    val first = remember { FocusRequester() }
+    val own = remember { FocusRequester() }
+    val first = entry ?: own
     Column {
         Text(row.title, style = TvType.Headline, modifier = Modifier.padding(start = 48.dp, bottom = 12.dp))
         LazyRow(

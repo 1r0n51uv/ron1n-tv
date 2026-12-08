@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -72,32 +73,42 @@ object Glass {
     const val MAX_TILT_DEG = 6f
 }
 
-/** Lo sfondo: scuro, con una luce ambiente morbida in basso (già "sfocata", disegnata una volta). */
+/**
+ * Lo sfondo: scuro, con una luce ambiente morbida. Si disegna una volta in una bitmap piccola (già "sfocata"
+ * per natura) e poi si stende a tutto schermo: una sola passata economica per frame invece di tre gradienti
+ * radiali a 1080p, che sulla Mali-G52 della TV costavano troppo.
+ */
 fun Modifier.tvBackdrop(): Modifier = drawWithCache {
-    val ambient = Brush.radialGradient(
-        0f to Color(0x40343438),
-        1f to TvColors.Backdrop,
-        center = Offset(size.width * 0.5f, size.height * 0.95f),
-        radius = size.maxDimension * 0.75f,
-    )
-    val glow = Brush.radialGradient(
-        0f to Color(0x1A5A6A8A),
-        1f to Color.Transparent,
-        center = Offset(size.width * 0.15f, size.height * 0.1f),
-        radius = size.maxDimension * 0.45f,
-    )
+    val w = 480
+    val h = 270
+    val bitmap = ImageBitmap(w, h)
+    val canvas = androidx.compose.ui.graphics.Canvas(bitmap)
+    val paint = androidx.compose.ui.graphics.Paint()
+    val full = androidx.compose.ui.geometry.Rect(0f, 0f, w.toFloat(), h.toFloat())
+    paint.color = TvColors.Backdrop
+    canvas.drawRect(full, paint)
+    paint.shader = null
+    listOf(
+        Brush.radialGradient(0f to Color(0x40343438), 1f to Color.Transparent, center = Offset(w * 0.5f, h * 0.95f), radius = w * 0.75f),
+        Brush.radialGradient(0f to Color(0x1A5A6A8A), 1f to Color.Transparent, center = Offset(w * 0.15f, h * 0.1f), radius = w * 0.45f),
+    ).forEach { brush ->
+        val p = androidx.compose.ui.graphics.Paint()
+        brush.applyTo(androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat()), p, 1f)
+        canvas.drawRect(full, p)
+    }
     onDrawBehind {
-        drawRect(TvColors.Backdrop)
-        drawRect(ambient)
-        drawRect(glow)
+        drawImage(
+            image = bitmap,
+            dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+        )
     }
 }
 
 /** Un pannello di vetro: tinta, luce in alto, bordo illuminato. */
-fun Modifier.glass(shape: Shape, focused: Boolean = false): Modifier = this
+fun Modifier.glass(shape: Shape, focused: Boolean = false, fill: Boolean = true): Modifier = this
     .clip(shape)
-    .background(if (focused) Glass.TintFocused else Glass.Tint, shape)
-    .background(Glass.Sheen, shape)
+    .then(if (fill) Modifier.background(if (focused) Glass.TintFocused else Glass.Tint, shape).background(Glass.Sheen, shape) else Modifier)
     .border(1.dp, if (focused) Glass.RimFocused else Glass.Rim, shape)
 
 @Composable
@@ -137,6 +148,8 @@ object DpadSignal {
 fun FocusCard(
     modifier: Modifier = Modifier,
     corner: Dp = 16.dp,
+    /** false per le copertine: l'immagine copre tutto, il vetro sotto sarebbe solo lavoro in più per la GPU. */
+    glassFill: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
@@ -185,7 +198,7 @@ fun FocusCard(
                 cameraDistance = 14f * density
             }
             .shadow(if (focused) 24.dp else 0.dp, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
-            .glass(shape, focused)
+            .glass(shape, focused, fill = glassFill)
             .drawWithCache {
                 onDrawWithContent {
                     drawContent()

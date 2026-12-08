@@ -16,6 +16,8 @@ class MainActivity : ComponentActivity() {
                 RonTvRoot()
             }
         }
+        // Lo sfondo lo disegna Compose: lo sfondo della finestra sarebbe una passata a tutto schermo in più.
+        window.setBackgroundDrawable(null)
     }
 
     override fun onResume() {

@@ -74,7 +74,7 @@ private fun PosterRow(row: CatalogRow) {
 private fun PosterCard(meta: MetaPreview) {
     val context = LocalContext.current
     Column(Modifier.width(PosterWidth)) {
-        FocusCard(Modifier.size(PosterWidth, PosterHeight), corner = 12.dp) {
+        FocusCard(Modifier.size(PosterWidth, PosterHeight), corner = 12.dp, glassFill = meta.poster.isNullOrBlank()) {
             if (meta.poster.isNullOrBlank()) {
                 Text(
                     meta.name,

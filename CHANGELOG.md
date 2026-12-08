@@ -5,6 +5,7 @@
 - Le righe vuote non si mostrano più.
 - Icone lineari in stile SF Symbols nelle schede; Cerca e Impostazioni solo icona.
 - Copertine con cache in memoria e su disco.
+- Fluidità sulla TV: sfondo disegnato una volta in una bitmap piccola, niente sfondo della finestra, niente vetro sotto le copertine (prima ~18 fps, collo di bottiglia la GPU).
 
 ## 0.1.0 · 2026-12-08
 - Prime fondamenta: progetto Kotlin/Compose for TV con moduli `:core` e `:app`, minSdk 30.

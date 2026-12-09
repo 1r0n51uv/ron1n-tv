@@ -98,6 +98,7 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
         p["tmdb"]?.takeIf { it.isNotEmpty() }?.let { graph.saveTmdbKey(it) }
         p["teams"]?.let { graph.saveTeams(it) }
         p["plugins"]?.let { graph.savePluginRepos(it) }
+        p["addons"]?.let { graph.saveExtraAddons(it) }
         return page("Salvato.")
     }
 
@@ -128,6 +129,7 @@ ${message?.let { "<div class=\"msg\">${esc(it)}</div>" } ?: ""}
 <label for="tmdb">Chiave TMDB (gratuita, per trame e titoli in italiano)</label><input id="tmdb" name="tmdb" autocomplete="off" placeholder="${if (graph.tmdbKey.value != null) "già impostata, lascia vuoto per tenerla" else "chiave API v3"}">
 <label for="teams">Squadre seguite (separate da virgola)</label><input id="teams" name="teams" autocomplete="off" value="${esc(graph.teams.value)}">
 <label for="plugins">Raccolte plugin di Nuvio (un indirizzo per riga, se l'account non le ha)</label><textarea id="plugins" name="plugins" rows="4" style="width:100%;box-sizing:border-box;font-size:15px;padding:12px 14px;border-radius:12px;border:1px solid #ffffff33;background:#0f0f10;color:#fff">${esc(graph.extraPluginRepos.value.joinToString("\n"))}</textarea>
+<label for="addons">Addon di fonti solo su questa TV (manifest, uno per riga; non vanno sull'account)</label><textarea id="addons" name="addons" rows="3" style="width:100%;box-sizing:border-box;font-size:15px;padding:12px 14px;border-radius:12px;border:1px solid #ffffff33;background:#0f0f10;color:#fff">${esc(graph.extraAddonUrls.value.joinToString("\n"))}</textarea>
 <button type="submit">Salva sulla TV</button>
 </form></body></html>"""
         return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)

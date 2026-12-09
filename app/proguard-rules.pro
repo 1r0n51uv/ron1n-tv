@@ -9,3 +9,11 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Motore torrent di Nuvio: metodi nativi legati per nome JNI e payload creati dal codice nativo.
+-keepclasseswithmembernames,includedescriptorclasses class com.nuvio.engine.** {
+    native <methods>;
+}
+-keep class com.nuvio.engine.internal.NativeEventPayload { *; }
+-keep class com.nuvio.engine.internal.NativeFilePayload { *; }
+-keep class com.nuvio.engine.internal.NativeFilesPayload { *; }

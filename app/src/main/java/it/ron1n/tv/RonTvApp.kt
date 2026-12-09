@@ -52,6 +52,8 @@ class RonTvApp : Application(), SingletonImageLoader.Factory {
             .build()
 }
 
+private const val DEFAULT_EXTRA_ADDONS = "https://icv.stremio-italia.eu/manifest.json"
+
 class AppGraph(private val context: Context) {
     private val prefs = context.getSharedPreferences("ron1n_tv", Context.MODE_PRIVATE)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -89,12 +91,15 @@ class AppGraph(private val context: Context) {
         )
     }
     val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(
-        addonClient, ::homeAddonUrls, { xtream },
+        addonClient, { (homeAddonUrls() + extraAddonUrls.value).distinct() }, { xtream },
         vodIndexFile = context.filesDir.resolve("vod-index-v2.tsv"),
         log = { android.util.Log.i("ron1n-fonti", it) },
         extraSources = { req -> if (account.session.value != null) pluginSources.find(req) else emptyList() },
     )
     val introDb = it.ron1n.tv.core.streams.IntroDbClient()
+    /** Motore torrent di Nuvio (P2P), creato al primo torrent. */
+    val torrentSettings by lazy { it.ron1n.tv.torrent.TorrentSettings(context) }
+    val torrents by lazy { it.ron1n.tv.torrent.TorrentService(context, torrentSettings) }
 
     /** Fonti già cercate (15 minuti): la scheda le cerca all'apertura e il player le riusa. */
     private val sourceCache = java.util.concurrent.ConcurrentHashMap<it.ron1n.tv.core.streams.PlayRequest, Pair<Long, List<it.ron1n.tv.core.streams.Source>>>()
@@ -255,6 +260,18 @@ class AppGraph(private val context: Context) {
         prefs.edit().putString(KEY_PLUGIN_REPOS, list.joinToString("\n")).apply()
         extraPluginRepos.value = list
         pluginSources.invalidate()
+    }
+
+    /** Addon di fonti solo su questa TV (pagina del telefono), non sull'account Nuvio: per provarli. */
+    // Di serie: IlCorsaroViola (fonti torrent italiane), deciso dall'utente il 2026-12-09. Si cambia dal telefono.
+    val extraAddonUrls = kotlinx.coroutines.flow.MutableStateFlow(
+        (prefs.getString("extra_addons", null) ?: DEFAULT_EXTRA_ADDONS).lines().map { it.trim() }.filter { it.startsWith("http") },
+    )
+    fun saveExtraAddons(text: String) {
+        val list = text.split('\n', ',', ' ').map { it.trim() }.filter { it.startsWith("http") }.distinct()
+        prefs.edit().putString("extra_addons", list.joinToString("\n")).apply()
+        extraAddonUrls.value = list
+        sourceCache.clear()
     }
 
     fun rememberedSource(contentId: String): String? = prefs.getString("src:$contentId", null)

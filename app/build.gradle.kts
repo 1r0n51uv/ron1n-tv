@@ -38,6 +38,11 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Robolectric scarica Android una volta sola nel volume di Gradle del container, non a ogni prova.
+        unitTests.all { if (File("/gradle").isDirectory) it.systemProperty("user.home", "/gradle/home") }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -88,4 +93,13 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.gson)
     implementation(libs.crypto.js)
+    // Prove della navigazione col telecomando (Compose su JVM, senza TV né emulatore).
+    testImplementation(platform(libs.compose.bom))
+    debugImplementation(platform(libs.compose.bom))
+    testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    // Motore torrent di Nuvio (lib-nuvio-engine-android 0.1.7 da ron1n-nuvio, solo armeabi-v7a).
+    implementation(files("libs/nuvio-engine-0.1.7-armv7.aar"))
 }

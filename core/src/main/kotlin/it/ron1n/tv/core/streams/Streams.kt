@@ -20,6 +20,9 @@ data class AddonStream(
     val infoHash: String? = null,
     val externalUrl: String? = null,
     val behaviorHints: StreamHints? = null,
+    /** Torrent: il file da aprire dentro il torrent e le fonti ("tracker:udp://…", "dht:…"). */
+    val fileIdx: Int? = null,
+    val sources: List<String>? = null,
 )
 
 @Serializable
@@ -41,7 +44,13 @@ data class Source(
     val bingeGroup: String? = null,
     /** Intestazioni HTTP che la fonte vuole (alcuni plugin le danno). */
     val headers: Map<String, String> = emptyMap(),
-)
+    /** Fonte torrent (P2P): si apre col motore di Nuvio, che dà poi un indirizzo locale al player. */
+    val infoHash: String? = null,
+    val fileIdx: Int? = null,
+    val trackers: List<String> = emptyList(),
+) {
+    val isTorrent: Boolean get() = infoHash != null
+}
 
 /** Quello che si capisce di una fonte dal suo testo (nome, titolo, file). */
 data class StreamFacts(

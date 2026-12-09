@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ImageBitmap
@@ -216,7 +217,9 @@ fun FocusCard(
                         val shift = (tiltY.value - tiltX.value) / Glass.MAX_TILT_DEG
                         val w = size.width
                         val h = size.height
-                        drawRect(
+                        // Dentro la forma: un rettangolo uscirebbe dagli angoli arrotondati delle pillole.
+                        drawOutline(
+                            shape.createOutline(size, layoutDirection, this),
                             Brush.linearGradient(
                                 0f to Color(0x40FFFFFF),
                                 0.4f to Color(0x0DFFFFFF),

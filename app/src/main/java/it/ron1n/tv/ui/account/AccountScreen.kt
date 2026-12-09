@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -50,7 +52,7 @@ fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
     BackHandler(enabled = ui.qr != null) { vm.cancelQrLogin() }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp),
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 48.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -74,6 +76,7 @@ fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
         }
         if (ui.qr == null) {
             UpdatePanel()
+            P2pPanel()
             PhoneSetup()
         }
     }
@@ -240,6 +243,51 @@ private fun UpdatePanel() {
                         .getOrElse { "Download non riuscito: riprova." }
                 }
             }, autoFocus = false)
+        }
+    }
+}
+
+/** Streaming P2P (torrent) come nelle impostazioni di Nuvio: OK cambia il valore. */
+@Composable
+private fun P2pPanel() {
+    val graph = androidx.compose.ui.platform.LocalContext.current.graph
+    val ts = graph.torrentSettings
+    val s by ts.settings.collectAsStateWithLifecycle()
+    GlassPanel(Modifier.width(720.dp), corner = 28.dp) {
+        Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Streaming P2P", style = TvType.Headline)
+            Text("Fonti torrent degli addon, riprodotte col motore di Nuvio. Il tuo IP è visibile agli altri peer.", style = TvType.Caption)
+            SettingRow("Streaming P2P", if (s.p2pEnabled) "Attivo" else "Disattivo") { ts.setP2pEnabled(!s.p2pEnabled) }
+            if (s.p2pEnabled) {
+                SettingRow("Profilo torrent", s.torrentProfile.label) {
+                    val all = it.ron1n.tv.torrent.TorrentProfile.entries
+                    ts.setTorrentProfile(all[(s.torrentProfile.ordinal + 1) % all.size])
+                }
+                SettingRow("Cache torrent", s.cacheSize.label) {
+                    val all = listOf(
+                        it.ron1n.tv.torrent.TorrentCacheSize.MEMORY_ONLY,
+                        it.ron1n.tv.torrent.TorrentCacheSize.GB_2,
+                        it.ron1n.tv.torrent.TorrentCacheSize.GB_5,
+                    )
+                    ts.setCacheSize(all[(all.indexOf(s.cacheSize) + 1).mod(all.size)])
+                }
+                SettingRow("Upload ai peer", if (s.enableUpload) "Sì" else "No") { ts.setEnableUpload(!s.enableUpload) }
+                SettingRow("Statistiche torrent", if (s.hideTorrentStats) "Nascoste" else "Visibili") { ts.setHideTorrentStats(!s.hideTorrentStats) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(label: String, value: String, onClick: () -> Unit) {
+    FocusCard(Modifier.fillMaxWidth().height(52.dp), corner = 16.dp, onClick = onClick) { focused ->
+        Row(
+            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
+            Text(value, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.TextSecondary))
         }
     }
 }

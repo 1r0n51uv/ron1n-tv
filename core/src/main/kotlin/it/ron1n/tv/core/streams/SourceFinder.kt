@@ -65,7 +65,7 @@ class SourceFinder(
                     if (!manifest.serves("stream", req.streamType, req.streamId)) return@safely emptyList<Source>().also { log("${manifest.name}: niente stream per ${req.streamType}") }
                     val raw = withTimeoutOrNull(addonTimeoutMs) { addons.streams(url, req.streamType, req.streamId) }.orEmpty()
                     raw.mapNotNull { toSource(it, manifest.name) }
-                        .also { log("${manifest.name}: ${raw.size} fonti, ${it.size} dirette (torrent esclusi)") }
+                        .also { list -> log("${manifest.name}: ${raw.size} fonti, ${list.count { !it.isTorrent }} dirette, ${list.count { it.isTorrent }} torrent") }
                 }.orEmpty()
             }
         }
@@ -80,12 +80,28 @@ class SourceFinder(
         manifests[key]
     }
 
-    private fun toSource(s: AddonStream, addonName: String): Source? {
-        val url = s.url?.takeIf { it.startsWith("http") } ?: return null
+    internal fun toSource(s: AddonStream, addonName: String): Source? {
         val text = listOfNotNull(s.name, s.title, s.description, s.behaviorHints?.filename).joinToString(" ")
         val label = s.name?.lines()?.joinToString(" ")?.trim()?.ifBlank { null } ?: addonName
         val detail = (s.title ?: s.description ?: s.behaviorHints?.filename).orEmpty().trim()
-        return Source(url, addonName, label, detail, StreamFactsParser.parse(text, s.behaviorHints?.videoSize), s.behaviorHints?.bingeGroup)
+        val facts = StreamFactsParser.parse(text, s.behaviorHints?.videoSize)
+        s.url?.takeIf { it.startsWith("http") }?.let { url ->
+            return Source(url, addonName, label, detail, facts, s.behaviorHints?.bingeGroup)
+        }
+        // Torrent (come Nuvio): si riproduce in P2P col motore dell'app.
+        val hash = s.infoHash?.trim()?.lowercase()?.takeIf { h -> (h.length == 40 || h.length == 64) && h.all { it in '0'..'9' || it in 'a'..'f' } }
+            ?: return null
+        return Source(
+            url = "torrent:$hash",
+            origin = addonName,
+            label = label,
+            detail = detail,
+            facts = facts,
+            bingeGroup = s.behaviorHints?.bingeGroup,
+            infoHash = hash,
+            fileIdx = s.fileIdx,
+            trackers = s.sources.orEmpty().filter { it.startsWith("tracker:") }.map { it.removePrefix("tracker:") },
+        )
     }
 
     private suspend fun iptvSources(req: PlayRequest): List<Source> {

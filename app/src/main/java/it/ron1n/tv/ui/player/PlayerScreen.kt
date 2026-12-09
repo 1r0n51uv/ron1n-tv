@@ -33,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +64,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -73,6 +79,8 @@ import it.ron1n.tv.core.streams.PlayRequest
 import it.ron1n.tv.core.streams.Segments
 import it.ron1n.tv.core.streams.Source
 import it.ron1n.tv.graph
+import it.ron1n.tv.torrent.TorrentState
+import it.ron1n.tv.torrent.torrentInitialLoadingProgress
 import it.ron1n.tv.ui.home.ActivityIndicator
 import it.ron1n.tv.ui.theme.FocusCard
 import it.ron1n.tv.ui.theme.GlassPanel
@@ -95,6 +103,9 @@ data class PlayTarget(
     /** Sfondo e logo del titolo, per il caricamento e il pannello fonti (come Nuvio). */
     val backdrop: String? = null,
     val logo: String? = null,
+    /** Per "Stai guardando" in pausa, come Nuvio. */
+    val description: String? = null,
+    val episodeTitle: String? = null,
 )
 
 data class PlayUi(
@@ -117,6 +128,7 @@ class PlayViewModel(app: Application) : AndroidViewModel(app) {
     fun load(target: PlayTarget) {
         if (loadedFor == target) return
         loadedFor = target
+        manual = false
         _ui.value = PlayUi()
         val req = target.request
         contentKey = req.id
@@ -146,8 +158,12 @@ class PlayViewModel(app: Application) : AndroidViewModel(app) {
     /** Scelta a mano dal pannello fonti: si ricorda per il titolo, Riprendi userà questa. */
     fun choose(index: Int) {
         _ui.value.sources.getOrNull(index)?.let { graph.rememberSource(contentKey, sourceKey(it)) }
+        manual = true
         _ui.value = _ui.value.copy(current = index, message = null)
     }
+
+    /** true dopo una scelta dal pannello fonti: se quella fonte non parte si torna al pannello, niente avvio automatico. */
+    private var manual = false
 
     private fun sourceKey(s: Source) = s.origin + "|" + s.label + "|" + s.detail
 
@@ -155,6 +171,10 @@ class PlayViewModel(app: Application) : AndroidViewModel(app) {
     fun failCurrent(): Boolean {
         val s = _ui.value
         val failed = s.failed + s.current
+        if (manual) {
+            _ui.value = s.copy(failed = failed, current = -1, message = "Questa fonte non è partita: scegline un'altra.")
+            return false
+        }
         val next = s.sources.indices.firstOrNull { it !in failed }
         _ui.value = s.copy(failed = failed, current = next ?: -1, message = if (next == null) "Nessuna fonte è partita." else "Fonte non riuscita, provo la successiva…")
         return next != null
@@ -194,8 +214,6 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
     LaunchedEffect(target) { vm.load(target) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
-    var showOsd by remember { mutableStateOf(true) }
-    var osdStamp by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
@@ -210,7 +228,12 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
     var menu by remember { mutableStateOf<Int?>(null) } // C.TRACK_TYPE_AUDIO o C.TRACK_TYPE_TEXT
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
     var autoSubsApplied by remember { mutableStateOf(false) }
-    val firstControl = remember { FocusRequester() }
+    val graph = context.graph
+    val torrentSettings by graph.torrentSettings.settings.collectAsStateWithLifecycle()
+    val p2pEnabled = torrentSettings.p2pEnabled
+    var p2pConsent by remember { mutableStateOf(false) }
+    var torrentActive by remember { mutableStateOf(false) }
+    val torrentState by graph.torrents.state.collectAsStateWithLifecycle()
 
     val player = remember {
         ExoPlayer.Builder(context)
@@ -264,22 +287,38 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
             vm.save(target, player.currentPosition, player.duration.takeIf { it > 0 } ?: 0)
             player.removeListener(listener)
             player.release()
+            if (torrentActive) graph.torrents.stopStream()
         }
     }
 
     // Cambia fonte: nuovo MediaItem con i sottotitoli italiani degli addon (se ce ne sono).
     val currentSource = ui.sources.getOrNull(ui.current)
-    LaunchedEffect(currentSource?.url, ui.italianSubs) {
+    LaunchedEffect(currentSource?.url, ui.italianSubs, p2pEnabled) {
         val src = currentSource ?: return@LaunchedEffect
         autoSubsApplied = false
         val keep = player.currentPosition.takeIf { resumeApplied && it > 0 } ?: target.resumeMs
+        // Torrent: serve il consenso al P2P (come Nuvio), poi il motore dà un indirizzo locale per il player.
+        val playUrl = if (src.isTorrent) {
+            if (!p2pEnabled) { p2pConsent = true; return@LaunchedEffect }
+            torrentActive = true
+            val local = runCatching { graph.torrents.startStream(src.infoHash!!, src.fileIdx, null, src.trackers) }.getOrNull()
+            if (local == null) {
+                torrentActive = false
+                vm.failCurrent()
+                return@LaunchedEffect
+            }
+            local
+        } else {
+            if (torrentActive) { graph.torrents.stopStream(); torrentActive = false }
+            src.url
+        }
         val subs = ui.italianSubs.take(3).mapIndexed { i, url ->
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(url))
                 .setMimeType(if (url.contains(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
                 .setLanguage("it").setLabel("Italiano ${i + 1}")
                 .build()
         }
-        val item = MediaItem.Builder().setUri(src.url).setSubtitleConfigurations(subs).build()
+        val item = MediaItem.Builder().setUri(playUrl).setSubtitleConfigurations(subs).build()
         if (src.headers.isEmpty()) {
             player.setMediaItem(item, keep)
         } else {
@@ -321,6 +360,8 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
                 target.copy(
                     request = target.request.copy(season = ep.season, episode = ep.episode),
                     subtitle = "S${ep.season} E${ep.episode}" + (ep.name ?: ep.title)?.let { " · $it" }.orEmpty(),
+                    episodeTitle = ep.name ?: ep.title,
+                    description = ep.overview ?: target.description,
                     resumeMs = 0,
                     nextEpisodes = target.nextEpisodes.drop(1),
                     chooseSource = false,
@@ -331,19 +372,80 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
         delay(1000)
         if (nextCountdown == n) nextCountdown = n - 1
     }
-    LaunchedEffect(osdStamp, playing) {
-        showOsd = true
-        if (playing) {
-            delay(4000)
-            showOsd = false
-        }
+    // --- Interfaccia del player di Nuvio (vedi NuvioPlayerUi.kt) ---
+    val playPauseFocus = remember { FocusRequester() }
+    val sourcesEntry = remember { FocusRequester() }
+    var rootFocused by remember { mutableStateOf(false) }
+    val progressFocus = remember { FocusRequester() }
+    var hideStamp by remember { mutableLongStateOf(0L) }
+    var pendingSeek by remember { mutableStateOf<Long?>(null) }
+    var showSeekOverlay by remember { mutableStateOf(false) }
+    var seekStamp by remember { mutableLongStateOf(0L) }
+    var showMore by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(1f) }
+    var aspect by remember { mutableStateOf(AspectMode.ORIGINAL) }
+    var aspectText by remember { mutableStateOf<String?>(null) }
+    var pauseOverlay by remember { mutableStateOf(false) }
+    var userPaused by remember { mutableStateOf(false) }
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    val audioTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_AUDIO) }
+    val textTracks = remember(tracks) { tracksOf(tracks, C.TRACK_TYPE_TEXT) }
+    val shownPosition = pendingSeek ?: position
+
+    fun showControls() { controls = true; hideStamp++ }
+    fun hideControls() { controls = false; showMore = false; runCatching { focus.requestFocus() } }
+    fun playPause() {
+        if (player.isPlaying) { userPaused = true; player.pause() } else { userPaused = false; player.play() }
+        hideStamp++
     }
+    fun previewSeek(delta: Long) {
+        val max = duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        pendingSeek = ((pendingSeek ?: player.currentPosition) + delta).coerceIn(0L, max)
+        if (controls) hideStamp++ else { showSeekOverlay = true; seekStamp++ }
+    }
+    fun commitSeek() {
+        pendingSeek?.let { player.seekTo(it); position = it }
+        pendingSeek = null
+        if (!controls) seekStamp++
+    }
+    fun closeMenu() {
+        menu = null
+        hideStamp++
+        runCatching { playPauseFocus.requestFocus() }
+    }
+
+    // Come Nuvio: i comandi spariscono dopo 3 s se il video va e nessun pannello è aperto.
+    LaunchedEffect(hideStamp, playing, menu) {
+        if (!controls) return@LaunchedEffect
+        delay(3000)
+        if (playing && menu == null && !showSources) hideControls()
+    }
+    LaunchedEffect(seekStamp) {
+        if (!showSeekOverlay) return@LaunchedEffect
+        delay(1500)
+        if (pendingSeek == null) showSeekOverlay = false
+    }
+    // In pausa da 5 s (messa da te): "Stai guardando".
+    LaunchedEffect(playing, userPaused, firstFrame) {
+        pauseOverlay = false
+        if (playing || !userPaused || !firstFrame) return@LaunchedEffect
+        delay(5000)
+        if (!player.isPlaying && menu == null && !showSources) { controls = false; pauseOverlay = true }
+    }
+    LaunchedEffect(aspectText) {
+        if (aspectText == null) return@LaunchedEffect
+        delay(1500)
+        aspectText = null
+    }
+    LaunchedEffect(controls, menu) { if (controls && menu == null) { delay(80); runCatching { playPauseFocus.requestFocus() } } }
     LaunchedEffect(showSources) { if (!showSources) runCatching { focus.requestFocus() } }
 
     fun onBack() {
         when {
-            menu != null -> { menu = null; runCatching { firstControl.requestFocus() } }
-            controls -> { controls = false; runCatching { focus.requestFocus() } }
+            p2pConsent -> { p2pConsent = false; vm.failCurrent() }
+            menu != null -> closeMenu()
+            pauseOverlay -> pauseOverlay = false
+            controls -> hideControls()
             showSources && ui.current >= 0 -> showSources = false
             nextCountdown != null && nextCountdown!! > 0 -> nextCountdown = null
             else -> close()
@@ -351,6 +453,11 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
     }
     BackHandler { onBack() }
 
+    // Pannello fonti a schermo (aperto da te, o perché nessuna fonte è partita da sola).
+    val choosing = showSources || (!ui.finding && ui.current < 0 && ui.sources.isNotEmpty())
+    LaunchedEffect(choosing, rootFocused) {
+        if (choosing && rootFocused) { delay(100); runCatching { sourcesEntry.requestFocus() } }
+    }
     val introEnd = ui.segments?.introEndMs
     val inIntro = currentSource != null && duration > 0 && position > 0 && introEnd != null && position in ((ui.segments?.introStartMs ?: 0) until introEnd - 1500)
 
@@ -359,29 +466,65 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(focus)
+            .onFocusChanged { rootFocused = it.isFocused }
             // Indietro gestito qui, prima che Compose lo usi per spostare il fuoco fuori dai gruppi.
             .onPreviewKeyEvent { e ->
                 if (e.key == Key.Back && e.type == KeyEventType.KeyUp) { onBack(); true }
                 else e.key == Key.Back
             }
             .onKeyEvent { e ->
-                if (showSources || controls || menu != null || e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                osdStamp++
-                when (e.key) {
-                    Key.DirectionLeft, Key.MediaRewind -> { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); true }
-                    Key.DirectionRight, Key.MediaFastForward -> { player.seekTo(player.currentPosition + 10_000); true }
-                    Key.DirectionCenter, Key.Enter, Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
-                        when {
-                            nextCountdown != null -> nextCountdown = 0
-                            inIntro -> player.seekTo(introEnd!!)
-                            player.isPlaying -> player.pause()
-                            else -> player.play()
+                // Pannello fonti aperto ma fuoco rimasto sul player (succedeva): le frecce lo portano sulla prima fonte.
+                if (choosing && rootFocused && !p2pConsent && menu == null) {
+                    val nav = e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.key == Key.DirectionLeft ||
+                        e.key == Key.DirectionRight || e.key == Key.DirectionCenter || e.key == Key.Enter
+                    if (nav && e.type == KeyEventType.KeyDown) { runCatching { sourcesEntry.requestFocus() }; return@onKeyEvent true }
+                    return@onKeyEvent nav
+                }
+                // Con il pannello fonti aperto le frecce sono sue: il player non le tocca (era il blocco).
+                if (choosing) return@onKeyEvent false
+                if (menu != null || p2pConsent) return@onKeyEvent false
+                val native = e.nativeKeyEvent
+                // In pausa con "Stai guardando": OK riprende, ogni altro tasto lo chiude.
+                if (pauseOverlay) {
+                    if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                        when (e.key) {
+                            Key.DirectionCenter, Key.Enter, Key.MediaPlayPause, Key.MediaPlay -> { userPaused = false; player.play() }
+                            else -> {}
                         }
+                        pauseOverlay = false
+                    }
+                    return@onKeyEvent true
+                }
+                if (native.action == android.view.KeyEvent.ACTION_UP) {
+                    if (!controls && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight)) { commitSeek(); return@onKeyEvent true }
+                    return@onKeyEvent false
+                }
+                if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                when (e.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (controls) false else {
+                            when {
+                                nextCountdown != null -> nextCountdown = 0
+                                inIntro -> player.seekTo(introEnd!!)
+                                else -> playPause()
+                            }
+                            true
+                        }
+                    }
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (controls) false else { previewSeek(PlayerScrubRates.deltaMsForKeyRepeat(native.repeatCount, forward = e.key == Key.DirectionRight)); true }
+                    }
+                    Key.DirectionUp -> {
+                        if (!controls) { if (firstFrame) showControls() } else runCatching { progressFocus.requestFocus() }
                         true
                     }
-                    Key.DirectionUp -> { player.pause(); showSources = true; true }
-                    // Giù: la barra dei comandi.
-                    Key.DirectionDown -> { if (firstFrame) { controls = true }; true }
+                    Key.DirectionDown -> { if (!controls) { if (firstFrame) showControls(); true } else false }
+                    Key.MediaPlayPause -> { playPause(); true }
+                    Key.MediaPlay -> { userPaused = false; player.play(); true }
+                    Key.MediaPause -> { userPaused = true; player.pause(); true }
+                    Key.MediaStop -> { close(); true }
+                    Key.MediaFastForward -> { player.seekTo(player.currentPosition + PlayerScrubRates.deltaMsForKeyRepeat(native.repeatCount, true)); true }
+                    Key.MediaRewind -> { player.seekTo((player.currentPosition + PlayerScrubRates.deltaMsForKeyRepeat(native.repeatCount, false)).coerceAtLeast(0)); true }
                     else -> false
                 }
             }
@@ -396,53 +539,140 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                     isFocusable = false
+                    playerView = this
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
-        val choosing = showSources || (!ui.finding && ui.current < 0 && ui.sources.isNotEmpty())
-        if (!firstFrame && !choosing) {
-            LoadingOverlay(target)
-        } else if (buffering && currentSource != null && !choosing) {
+        if (!firstFrame && !choosing && !p2pConsent) {
+            val torrentStatus = if (!torrentActive) null else when (val t = torrentState) {
+                is TorrentState.Connecting -> if (t.peers > 0) "Connessione ai peer in corso… ${t.seeds} seed · ${t.peers} peer" else "Avvio motore P2P in corso…"
+                is TorrentState.Streaming -> {
+                    val pct = (torrentInitialLoadingProgress((player.bufferedPosition - player.currentPosition).coerceAtLeast(0), t.downloadedBytes, t.deliveredBytes) * 100).toInt()
+                    if (torrentSettings.hideTorrentStats) "Caricamento $pct%" else "Caricamento $pct% · ${t.seeds} seed · ${t.peers} peer · ${t.downloadSpeed / 1024} KB/s"
+                }
+                is TorrentState.Error -> "Errore torrent: ${t.message}"
+                TorrentState.Idle -> "Avvio motore P2P in corso…"
+            }
+            val torrentProgress = (torrentState as? TorrentState.Streaming)?.let {
+                torrentInitialLoadingProgress((player.bufferedPosition - player.currentPosition).coerceAtLeast(0), it.downloadedBytes, it.deliveredBytes)
+            }
+            LoadingOverlay(target, torrentStatus, if (torrentActive) torrentProgress ?: 0f else null)
+        } else if (buffering && currentSource != null && !choosing && !controls) {
             Box(Modifier.align(Alignment.Center)) { ActivityIndicator(44.dp) }
         }
 
-        // Riquadro in basso: titolo, fonte, barra del tempo.
-        AnimatedVisibility(visible = firstFrame && !choosing && (showOsd || !playing || controls), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xCC000000))).padding(horizontal = 64.dp, vertical = 40.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(target.title, style = TvType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    listOfNotNull(target.subtitle, currentSource?.let { it.origin + " · " + it.label.take(60) }).joinToString("   ·   ").takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = TvType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val panelOpen = menu != null || choosing || pauseOverlay
+        // Ora e fine prevista in alto a destra, con i comandi.
+        AnimatedVisibility(
+            visible = firstFrame && controls && !panelOpen,
+            enter = fadeIn(tween(150)), exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 28.dp, top = NP.xl),
+        ) { PlayerClockOverlay(shownPosition, duration, speed) }
+
+        AnimatedVisibility(visible = firstFrame && controls && menu == null && !choosing && !pauseOverlay, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+            val ep = target.request.takeIf { it.isEpisode }
+            PlayerControlsOverlay(
+                title = target.title,
+                episodeInfo = ep?.let { r -> "S${r.season} E${r.episode}" + target.episodeTitle?.let { " • $it" }.orEmpty() },
+                year = target.request.year?.toString(),
+                positionMs = shownPosition,
+                durationMs = duration,
+                bufferedMs = player.bufferedPosition,
+                isPlaying = playing || (buffering && !userPaused),
+                hasNext = target.nextEpisodes.isNotEmpty(),
+                hasSubtitles = textTracks.isNotEmpty(),
+                hasAudio = audioTracks.isNotEmpty(),
+                showMore = showMore,
+                playPauseFocusRequester = playPauseFocus,
+                progressBarFocusRequester = progressFocus,
+                onPlayPause = { playPause() },
+                onPlayNext = { nextCountdown = 0 },
+                onSeekPreview = { previewSeek(it) },
+                onSeekCommit = { commitSeek() },
+                onShowSubtitles = { menu = C.TRACK_TYPE_TEXT },
+                onShowAudio = { menu = C.TRACK_TYPE_AUDIO },
+                onShowSources = { player.pause(); controls = false; showSources = true },
+                onShowSpeed = { menu = MENU_SPEED },
+                onToggleAspect = {
+                    aspect = AspectMode.entries[(aspect.ordinal + 1) % AspectMode.entries.size]
+                    playerView?.resizeMode = when (aspect) {
+                        AspectMode.ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        AspectMode.FULL_SCREEN -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        AspectMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                     }
-                    TimeBar(position, duration)
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(fmt(position), style = TvType.Caption.copy(fontFeatureSettings = "tnum"))
-                        Spacer(Modifier.weight(1f))
-                        Text(if (duration > 0) "-" + fmt(duration - position) else "", style = TvType.Caption.copy(fontFeatureSettings = "tnum"))
-                    }
-                    // I comandi, come la barra del player di Nuvio.
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ControlButton(if (playing) "❚❚ Pausa" else "▶ Riproduci", Modifier.focusRequester(firstControl)) { if (player.isPlaying) player.pause() else player.play() }
-                        ControlButton("−10 s") { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) }
-                        ControlButton("+30 s") { player.seekTo(player.currentPosition + 30_000) }
-                        ControlButton("Audio") { menu = C.TRACK_TYPE_AUDIO }
-                        ControlButton("Sottotitoli") { menu = C.TRACK_TYPE_TEXT }
-                        ControlButton("Fonti") { player.pause(); controls = false; showSources = true }
-                        if (target.nextEpisodes.isNotEmpty()) ControlButton("Prossimo ▶") { nextCountdown = 0 }
-                    }
-                    if (!controls) Text("OK pausa · ◀ ▶ 10 s · Giù: comandi · Su: fonti · Indietro esce", style = TvType.Caption.copy(color = TvColors.TextTertiary))
-                }
+                    aspectText = aspect.label
+                    hideStamp++
+                },
+                onToggleMore = { showMore = !showMore; hideStamp++ },
+                onResetHideTimer = { hideStamp++ },
+                onHideControls = { hideControls() },
+            )
+        }
+
+        // A comandi chiusi, Sinistra/Destra mostrano solo la barra.
+        AnimatedVisibility(
+            visible = firstFrame && showSeekOverlay && !controls && !panelOpen,
+            enter = fadeIn(tween(150)), exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))) {
+                SeekOverlay(shownPosition, duration, player.bufferedPosition)
             }
         }
 
-        LaunchedEffect(controls) { if (controls) { kotlinx.coroutines.delay(50); runCatching { firstControl.requestFocus() } } }
-        menu?.let { type ->
-            TrackMenu(type, tracks, player, onClose = { menu = null; runCatching { firstControl.requestFocus() } }, modifier = Modifier.align(Alignment.CenterEnd))
+        aspectText?.let { t ->
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 40.dp)) { AspectRatioIndicator(t) }
         }
 
-        if (inIntro && nextCountdown == null && firstFrame) {
-            GlassPanel(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 190.dp), corner = 24.dp) {
+        AudioSelectionOverlay(
+            visible = menu == C.TRACK_TYPE_AUDIO,
+            tracks = audioTracks,
+            onTrackSelected = { t ->
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(t.group.mediaTrackGroup, t.indexInGroup))
+                    .build()
+                closeMenu()
+            },
+        )
+        SubtitleSelectionOverlay(
+            visible = menu == C.TRACK_TYPE_TEXT,
+            tracks = textTracks,
+            onTrackSelected = { t ->
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(t.group.mediaTrackGroup, t.indexInGroup))
+                    .build()
+                closeMenu()
+            },
+            onDisable = {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                closeMenu()
+            },
+        )
+        if (menu == MENU_SPEED) {
+            SpeedSelectionDialog(currentSpeed = speed, onSpeedSelected = {
+                speed = it
+                player.setPlaybackSpeed(it)
+                closeMenu()
+            })
+        }
+        PauseOverlay(
+            visible = pauseOverlay && !choosing,
+            title = target.title,
+            logo = target.logo,
+            episodeTitle = target.episodeTitle,
+            season = target.request.season,
+            episode = target.request.episode,
+            year = target.request.year?.toString(),
+            description = target.description,
+        )
+
+        if (inIntro && nextCountdown == null && firstFrame && !controls) {
+            GlassPanel(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 120.dp), corner = 24.dp) {
                 Text("OK  Salta sigla", style = TvType.Tab, modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp))
             }
         }
@@ -461,20 +691,29 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
                 Text(m, style = TvType.Body, modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp))
             }
         }
+        if (p2pConsent) {
+            P2pConsentDialog(
+                onEnable = { graph.torrentSettings.setP2pEnabled(true); p2pConsent = false },
+                onCancel = { p2pConsent = false; vm.failCurrent() },
+            )
+        }
         if (choosing) {
             // Le fonti non stanno sopra il video: come in Nuvio, sopra lo sfondo del titolo, a video in pausa.
-            SourcesScreen(target, ui, positionMs = if (resumeApplied) position else target.resumeMs, onPick = {
+            SourcesScreen(target, ui, positionMs = if (resumeApplied) position else target.resumeMs, first = sourcesEntry, onPick = {
                 if (it == ui.current) player.play() else { firstFrame = false; vm.choose(it) }
                 showSources = false
             })
         }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // Il fuoco va al player solo se non si apre direttamente sul pannello fonti (lì lo prende la prima fonte).
+    LaunchedEffect(Unit) { if (!target.chooseSource) runCatching { focus.requestFocus() } }
 }
+
+private const val MENU_SPEED = -100
 
 /** Il caricamento come Nuvio: sfondo del titolo scurito e, al centro, il logo che pulsa lento. */
 @Composable
-private fun LoadingOverlay(target: PlayTarget) {
+private fun LoadingOverlay(target: PlayTarget, torrentStatus: String? = null, torrentProgress: Float? = null) {
     val context = LocalContext.current
     val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "logo")
     val scale by pulse.animateFloat(
@@ -508,6 +747,21 @@ private fun LoadingOverlay(target: PlayTarget) {
                 Text(target.title, style = TvType.LargeTitle)
             }
         }
+        // Torrent (come Nuvio): percentuale di caricamento e stato del motore P2P sotto il logo.
+        if (torrentStatus != null) {
+            Column(
+                Modifier.align(Alignment.Center).padding(top = 260.dp).width(360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                torrentProgress?.let { p ->
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF), RoundedCornerShape(2.dp))) {
+                        Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).height(4.dp).background(Color.White, RoundedCornerShape(2.dp)))
+                    }
+                }
+                Text(torrentStatus, style = TvType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -516,12 +770,13 @@ private fun LoadingOverlay(target: PlayTarget) {
  * logo ed episodio, a destra il pannello di vetro con "Riprendi da", i filtri per fonte e l'elenco.
  */
 @Composable
-private fun SourcesScreen(target: PlayTarget, ui: PlayUi, positionMs: Long, onPick: (Int) -> Unit) {
+internal fun SourcesScreen(target: PlayTarget, ui: PlayUi, positionMs: Long, first: FocusRequester = remember { FocusRequester() }, onPick: (Int) -> Unit) {
     val context = LocalContext.current
     var filter by remember { mutableStateOf<String?>(null) }
     val origins = remember(ui.sources) { ui.sources.map { it.origin }.distinct() }
     val shown = ui.sources.withIndex().filter { filter == null || it.value.origin == filter }
-    val first = remember { FocusRequester() }
+    var panelHasFocus by remember { mutableStateOf(false) }
+    val selectedFilter = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(TvColors.Backdrop)) {
         target.backdrop?.let {
             coil3.compose.AsyncImage(
@@ -549,18 +804,23 @@ private fun SourcesScreen(target: PlayTarget, ui: PlayUi, positionMs: Long, onPi
                     Text(it, style = TvType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            GlassPanel(Modifier.fillMaxSize(), corner = 28.dp) {
-                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            GlassPanel(Modifier.fillMaxSize().onFocusChanged { panelHasFocus = it.hasFocus }, corner = 28.dp) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (positionMs > 0) {
                         Box(Modifier.background(Color(0x33FFFFFF), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text("Riprendi da ${fmt(positionMs)}", style = TvType.Tab)
                         }
                     }
                     // Filtri per fonte: Tutto, poi ogni addon, plugin o IPTV.
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Su dalle fonti entra sul filtro scelto (non sul più vicino), poi Destra/Sinistra tra i filtri.
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.offset(x = (-8).dp).focusRestorer(selectedFilter),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         items((listOf<String?>(null) + origins).size) { i ->
                             val o = (listOf<String?>(null) + origins)[i]
-                            FocusCard(Modifier.height(44.dp), corner = 22.dp, glassFill = false, onClick = { filter = o }) { focused ->
+                            FocusCard(Modifier.height(36.dp).then(if (filter == o) Modifier.focusRequester(selectedFilter) else Modifier), corner = 18.dp, glassFill = false, onClick = { filter = o }) { focused ->
                                 Box(
                                     Modifier.fillMaxSize().background(
                                         when {
@@ -568,8 +828,8 @@ private fun SourcesScreen(target: PlayTarget, ui: PlayUi, positionMs: Long, onPi
                                             filter == o -> Color(0x40FFFFFF)
                                             else -> Color.Transparent
                                         },
-                                        RoundedCornerShape(22.dp),
-                                    ).padding(horizontal = 18.dp),
+                                        RoundedCornerShape(18.dp),
+                                    ).padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(o ?: "Tutto", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
@@ -577,147 +837,130 @@ private fun SourcesScreen(target: PlayTarget, ui: PlayUi, positionMs: Long, onPi
                             }
                         }
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
                         itemsIndexed(shown, key = { _, it -> it.index }) { pos, (i, s) ->
-                            FocusCard(
-                                Modifier.fillMaxWidth().height(104.dp).then(if (pos == 0) Modifier.focusRequester(first) else Modifier),
-                                corner = 16.dp,
+                            SourceCard(
+                                source = s,
+                                isCurrent = i == ui.current,
+                                failed = i in ui.failed,
+                                modifier = if (pos == 0) Modifier.focusRequester(first) else Modifier,
                                 onClick = { onPick(i) },
-                            ) { focused ->
-                                Row(
-                                    Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val ink = if (focused) TvColors.FocusText else TvColors.Text
-                                    val soft = if (focused) Color(0x99000000) else TvColors.TextSecondary
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(s.label, style = TvType.Tab.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(s.detail, style = TvType.Caption.copy(color = soft), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        val tags = listOfNotNull(
-                                            "ITA".takeIf { s.facts.italianAudio },
-                                            s.facts.resolution.takeIf { it > 0 }?.let { "${it}p" },
-                                            "HDR".takeIf { s.facts.hdr },
-                                            "DV".takeIf { s.facts.dolbyVision },
-                                            s.facts.sizeBytes?.let { "%.1f GB".format(it / 1_073_741_824.0) },
-                                            "in uso".takeIf { i == ui.current },
-                                            "non riuscita".takeIf { i in ui.failed },
-                                        )
-                                        if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), style = TvType.Caption.copy(color = soft))
-                                    }
-                                    Text(s.origin, style = TvType.Caption.copy(color = soft), modifier = Modifier.padding(start = 12.dp))
-                                }
-                            }
+                            )
                         }
                     }
                 }
             }
         }
     }
-    // Fuoco sulla prima fonte appena la lista c'è (le righe arrivano dopo il primo disegno).
+    // Fuoco sulla prima fonte appena la lista c'è (le righe arrivano dopo il primo disegno): si riprova finché
+    // il fuoco non è davvero dentro il pannello.
     val hasRows = shown.isNotEmpty()
     LaunchedEffect(hasRows) {
         if (!hasRows) return@LaunchedEffect
-        repeat(20) {
-            if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect
-            kotlinx.coroutines.delay(50)
+        repeat(40) {
+            if (panelHasFocus) return@LaunchedEffect
+            runCatching { first.requestFocus() }
+            kotlinx.coroutines.delay(75)
         }
     }
 }
 
+/**
+ * Una fonte come la scheda di Nuvio (StreamItem): nome della fonte, descrizione completa dell'addon (file,
+ * dimensione, seed, lingue…), poi le etichette ricavate dal testo; a destra l'addon. A fuoco: bordo bianco.
+ */
 @Composable
-private fun ControlButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    // Larghezza sul testo: dentro una riga un FocusCard senza larghezza si prenderebbe tutto lo spazio.
-    FocusCard(modifier.height(48.dp).width((label.length * 11 + 48).dp), corner = 24.dp, glassFill = true, onClick = onClick) { focused ->
-        Box(
-            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(24.dp)).padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(label, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
-        }
-    }
-}
-
-/** Le tracce audio o i sottotitoli del video, come nel player di Nuvio; si sceglie con OK. */
-@OptIn(UnstableApi::class)
-@Composable
-private fun TrackMenu(type: Int, tracks: Tracks, player: ExoPlayer, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    data class Option(val label: String, val group: Tracks.Group?, val index: Int, val selected: Boolean)
-    val options = buildList {
-        if (type == C.TRACK_TYPE_TEXT) {
-            val off = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
-            add(Option("Disattivati", null, -1, off))
-        }
-        tracks.groups.filter { it.type == type }.forEach { g ->
-            for (i in 0 until g.length) {
-                if (!g.isTrackSupported(i)) continue
-                val f = g.getTrackFormat(i)
-                val lang = f.language?.takeUnless { it.equals("und", true) || it.isBlank() }?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale.ITALIAN).replaceFirstChar { c -> c.uppercase() } }
-                val extra = listOfNotNull(
-                    f.label?.takeIf { it != lang },
-                    f.sampleMimeType?.substringAfter('/')?.uppercase()?.let { codecName(it) }?.takeIf { type == C.TRACK_TYPE_AUDIO },
-                    f.channelCount.takeIf { it > 0 && type == C.TRACK_TYPE_AUDIO }?.let { if (it >= 6) "5.1" else if (it == 2) "Stereo" else "$it ch" },
-                ).joinToString(" · ")
-                add(Option(listOfNotNull(lang ?: "Traccia ${i + 1}", extra.ifBlank { null }).joinToString(" · "), g, i, g.isTrackSelected(i)))
-            }
-        }
-    }
-    val first = remember { FocusRequester() }
-    GlassPanel(modifier.padding(end = 48.dp).width(460.dp), corner = 28.dp) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (type == C.TRACK_TYPE_AUDIO) "Audio" else "Sottotitoli", style = TvType.Title)
-            if (options.isEmpty()) Text("Nessuna traccia disponibile.", style = TvType.Body.copy(color = TvColors.TextSecondary))
-            options.forEachIndexed { n, o ->
-                FocusCard(
-                    Modifier.fillMaxWidth().height(52.dp).then(if (n == 0) Modifier.focusRequester(first) else Modifier),
-                    corner = 14.dp,
-                    glassFill = false,
-                    onClick = {
-                        val b = player.trackSelectionParameters.buildUpon()
-                        if (o.group == null) {
-                            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                        } else {
-                            b.setTrackTypeDisabled(type, false)
-                                .setOverrideForType(androidx.media3.common.TrackSelectionOverride(o.group.mediaTrackGroup, o.index))
-                        }
-                        player.trackSelectionParameters = b.build()
-                        onClose()
-                    },
-                ) { focused ->
-                    Row(
-                        Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(if (o.selected) "✓" else "", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text), modifier = Modifier.width(28.dp))
-                        Text(o.label, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun SourceCard(source: Source, isCurrent: Boolean, failed: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val badges = remember(source) { sourceBadges(source) }
+    androidx.tv.material3.Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().then(modifier),
+        colors = androidx.tv.material3.CardDefaults.colors(containerColor = Color(0xD91A1A1A), focusedContainerColor = Color(0xF21A1A1A)),
+        shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(12.dp)),
+        border = androidx.tv.material3.CardDefaults.border(
+            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, if (isCurrent) Color(0xA6FFFFFF) else Color.Transparent), shape = RoundedCornerShape(12.dp)),
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+        ),
+        scale = androidx.tv.material3.CardDefaults.scale(focusedScale = 1.02f),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(source.label, style = NP.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (isCurrent) SourceChip("In riproduzione", strong = true)
+                    if (failed) SourceChip("Non riuscita", strong = true)
+                }
+                if (source.detail.isNotBlank() && source.detail != source.label) {
+                    Text(source.detail, style = NP.bodySmall, color = NP.TextSecondary, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                }
+                if (badges.isNotEmpty()) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                        badges.forEach { SourceChip(it) }
                     }
                 }
             }
+            Text(source.origin, style = NP.bodySmall, color = NP.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(140.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
         }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 @Composable
-private fun TimeBar(position: Long, duration: Long) {
-    Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-        val r = CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(Color(0x40FFFFFF), cornerRadius = r)
-        if (duration > 0) drawRoundRect(Color.White, size = size.copy(width = size.width * (position.toFloat() / duration).coerceIn(0f, 1f)), cornerRadius = r)
+private fun SourceChip(text: String, strong: Boolean = false) {
+    Box(Modifier.background(if (strong) Color(0x33FFFFFF) else Color(0x1AFFFFFF), RoundedCornerShape(999.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+        Text(text, style = NP.labelSmall.copy(fontSize = 11.sp), color = Color.White.copy(alpha = 0.85f), maxLines = 1)
     }
 }
+
+/** Tutto quello che si capisce di una fonte dal suo testo, come le etichette di Nuvio. */
+private fun sourceBadges(s: Source): List<String> {
+    val text = s.label + " " + s.detail
+    val f = s.facts
+    val out = mutableListOf<String>()
+    if (s.isTorrent) out += "Torrent P2P"
+    if (Regex("""(?i)(\[(RD|AD|TB|PM)\+\]|⚡|\bcached\b|in cache)""").containsMatchIn(text)) out += "In cache"
+    if (f.resolution > 0) out += if (f.resolution >= 2160) "4K" else "${f.resolution}p"
+    if (f.dolbyVision) out += "Dolby Vision"
+    if (f.hdr) out += Regex("""(?i)hdr10\+""").find(text)?.let { "HDR10+" } ?: "HDR"
+    Regex("""(?i)\b(remux|blu-?ray|web-?dl|webrip|hdtv|dvdrip)\b""").find(text)?.let { out += it.value.uppercase().replace("BLURAY", "BluRay") }
+    when {
+        Regex("""(?i)\b(hevc|x265|h\.?265)\b""").containsMatchIn(text) -> out += "HEVC"
+        Regex("""(?i)\b(x264|h\.?264|avc)\b""").containsMatchIn(text) -> out += "H.264"
+        f.av1 -> out += "AV1"
+    }
+    Regex("""(?i)\b(10[\s-]?bit)\b""").find(text)?.let { out += "10 bit" }
+    val audio = listOfNotNull(
+        "Atmos".takeIf { Regex("""(?i)atmos""").containsMatchIn(text) },
+        when {
+            Regex("""(?i)true-?hd""").containsMatchIn(text) -> "TrueHD"
+            Regex("""(?i)dts-?hd|dts-?x""").containsMatchIn(text) -> "DTS-HD"
+            Regex("""(?i)\bdts\b""").containsMatchIn(text) -> "DTS"
+            Regex("""(?i)\b(ddp|dd\+|e-?ac-?3)""").containsMatchIn(text) -> "Dolby Digital+"
+            Regex("""(?i)\b(dd|ac-?3)\b""").containsMatchIn(text) -> "Dolby Digital"
+            Regex("""(?i)\baac\b""").containsMatchIn(text) -> "AAC"
+            else -> null
+        },
+        Regex("""\b([257]\.[01])\b""").find(text)?.value,
+    )
+    if (audio.isNotEmpty()) out += audio.joinToString(" ")
+    Regex("""(?i)(\d+(?:[.,]\d+)?)\s*Mb(?:/s|ps)""").find(text)?.let { out += "${it.groupValues[1].replace('.', ',')} Mb/s" }
+    // Lingue dal testo (ITA-ENG…) o dalle bandiere degli addon (🗣️ 🇮🇹 🇬🇧), solo quelle dell'audio prima dei sottotitoli.
+    val flags = mapOf("🇮🇹" to "ITA", "🇬🇧" to "ENG", "🇺🇸" to "ENG", "🇫🇷" to "FRE", "🇩🇪" to "GER", "🇪🇸" to "SPA", "🇵🇹" to "POR", "🇯🇵" to "JPN")
+    val audioPart = text.substringBefore("💬")
+    val langs = (Regex("""(?i)\b(ita|eng|fre|fra|ger|deu|spa|esp|por|jpn|multi)\b""").findAll(audioPart).map { it.value.uppercase() } +
+        flags.filterKeys { audioPart.contains(it) }.values).distinct().toList()
+    if (langs.isNotEmpty()) out += langs.joinToString(" · ") else if (f.italianAudio) out += "ITA"
+    f.sizeBytes?.let { out += "%.1f GB".format(it / 1_073_741_824.0) }
+    Regex("""(?i)(?:👤|👥|seed(?:s|ers)?[:\s]+)\s*(\d+)""").find(text)?.let { out += "${it.groupValues[1]} seed" }
+    return out.distinct()
+}
+
+
+/** Le tracce audio o i sottotitoli del video, come nel player di Nuvio; si sceglie con OK. */
+@OptIn(UnstableApi::class)
+
 
 private fun fmt(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
-/** Nomi dei codec come li scrive Nuvio, invece dei tipi MIME. */
-private fun codecName(mime: String): String = when {
-    mime.startsWith("MP4A") -> "AAC"
-    mime == "AC3" -> "Dolby Digital"
-    mime == "EAC3" || mime == "EAC3-JOC" -> "Dolby Digital+"
-    mime == "TRUE-HD" -> "TrueHD"
-    mime.startsWith("VND.DTS") -> "DTS"
-    mime == "MPEG" -> "MP3"
-    else -> mime
-}

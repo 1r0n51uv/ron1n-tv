@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -139,6 +141,8 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
             chooseSource = choose,
             backdrop = meta?.background ?: preview.background,
             logo = meta?.logo ?: preview.logo,
+            description = ep?.overview?.ifBlank { null } ?: meta?.description,
+            episodeTitle = ep?.let { it.name ?: it.title },
         )
     }
     // Riproduci: film, o il primo episodio; Riprendi: dove eri rimasto.
@@ -277,9 +281,9 @@ private fun InfoChip(text: String) {
 
 @Composable
 private fun PillButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FocusCard(modifier.height(56.dp).width(250.dp), corner = 28.dp, onClick = onClick) { focused ->
+    FocusCard(modifier.height(44.dp).width(210.dp), corner = 22.dp, onClick = onClick) { focused ->
         Box(
-            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color(0x33FFFFFF), RoundedCornerShape(28.dp)),
+            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color(0x33FFFFFF), RoundedCornerShape(22.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text("▶  $label", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -289,9 +293,9 @@ private fun PillButton(label: String, modifier: Modifier = Modifier, onClick: ()
 
 @Composable
 private fun RoundButton(glyph: String, label: String, onClick: () -> Unit) {
-    FocusCard(Modifier.size(56.dp), corner = 28.dp, onClick = onClick) { focused ->
-        Box(Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
-            Text(glyph, style = TvType.Headline.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
+    FocusCard(Modifier.size(44.dp), corner = 22.dp, onClick = onClick) { focused ->
+        Box(Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
+            Text(glyph, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
         }
     }
 }
@@ -334,18 +338,25 @@ private fun Episodes(
     var season by remember(meta.id) { mutableStateOf(preview.season?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1) }
     val openSeason = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        LazyRow(modifier = Modifier.focusRestorer(openSeason), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Margine attorno alle pillole: ingrandite a fuoco non vengono tagliate ai bordi della riga.
+        LazyRow(
+            modifier = Modifier.offset(x = (-12).dp, y = 0.dp).focusRestorer(openSeason),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             items(seasons) { s ->
-                FocusCard(Modifier.height(48.dp).then(if (s == season) Modifier.focusRequester(openSeason) else Modifier), corner = 24.dp, glassFill = false, onClick = { season = s }) { focused ->
+                FocusCard(Modifier.height(38.dp).then(if (s == season) Modifier.focusRequester(openSeason) else Modifier), corner = 19.dp, glassFill = false, onClick = { season = s }) { focused ->
                     Box(
-                        Modifier.background(
+                        // Il riempimento copre tutto il pulsante, come i filtri delle fonti.
+                        Modifier.fillMaxHeight().background(
                             when {
                                 focused -> TvColors.Focus
                                 s == season -> Color(0x40FFFFFF)
                                 else -> Color.Transparent
                             },
-                            RoundedCornerShape(24.dp),
-                        ).padding(horizontal = 22.dp, vertical = 11.dp),
+                            RoundedCornerShape(19.dp),
+                        ).padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text("Stagione $s", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
                     }

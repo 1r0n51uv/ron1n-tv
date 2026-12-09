@@ -106,6 +106,7 @@ data class MetaDetail(
     val status: String? = null,
     val trailers: List<MetaTrailer> = emptyList(),
     @SerialName("app_extras") val appExtras: MetaExtras? = null,
+    @SerialName("moviedb_id") val tmdbId: Long? = null,
 ) {
     /** Le stagioni vere (lo 0 sono gli speciali, in fondo). */
     val seasons: List<Int> get() = videos.mapNotNull { it.season }.distinct().sortedWith(compareBy({ it == 0 }, { it }))

@@ -246,7 +246,17 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
                 .setLanguage("it").setLabel("Italiano ${i + 1}")
                 .build()
         }
-        player.setMediaItem(MediaItem.Builder().setUri(src.url).setSubtitleConfigurations(subs).build(), keep)
+        val item = MediaItem.Builder().setUri(src.url).setSubtitleConfigurations(subs).build()
+        if (src.headers.isEmpty()) {
+            player.setMediaItem(item, keep)
+        } else {
+            // Alcune fonti dei plugin vogliono intestazioni (Referer, User-Agent…).
+            val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(src.headers)
+            val factory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http))
+            player.setMediaSource(factory.createMediaSource(item), keep)
+        }
         player.prepare()
         resumeApplied = true
     }

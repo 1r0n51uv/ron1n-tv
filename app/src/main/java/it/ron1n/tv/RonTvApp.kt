@@ -73,7 +73,26 @@ class AppGraph(private val context: Context) {
     val addonClient = AddonClient()
     val homeCatalogs = HomeCatalogs(addonClient)
     val personalRows by lazy { it.ron1n.tv.core.account.PersonalRows(client, account, addonClient, translate = { tmdb.italian(it) }) }
-    val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(addonClient, ::homeAddonUrls, { xtream }, log = { android.util.Log.i("ron1n-fonti", it) })
+    val pluginSources by lazy {
+        it.ron1n.tv.plugins.PluginSources(
+            runtime = it.ron1n.tv.plugins.PluginRuntime { tmdbKey.value },
+            cacheDir = context.cacheDir,
+            accountPlugins = {
+                val fromAccount = runCatching {
+                    account.withToken { token ->
+                        val owner = runCatching { client.syncOwner(token) }.getOrNull() ?: account.session.value?.userId
+                        if (owner == null) emptyList() else client.accountPlugins(token, owner)
+                    }.orEmpty()
+                }.getOrDefault(emptyList())
+                fromAccount + extraPluginRepos.value.map { url -> it.ron1n.tv.core.nuvio.AccountPlugin(url = url) }
+            },
+        )
+    }
+    val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(
+        addonClient, ::homeAddonUrls, { xtream },
+        log = { android.util.Log.i("ron1n-fonti", it) },
+        extraSources = { req -> if (account.session.value != null) pluginSources.find(req) else emptyList() },
+    )
     val introDb = it.ron1n.tv.core.streams.IntroDbClient()
     val sports = it.ron1n.tv.core.sport.SportsClient()
     val updates = it.ron1n.tv.core.update.UpdateChecker()
@@ -203,6 +222,17 @@ class AppGraph(private val context: Context) {
         get() = prefs.getString(KEY_LAST_PLACE, null)
         set(value) { prefs.edit().putString(KEY_LAST_PLACE, value).apply() }
 
+    /** Raccolte di plugin aggiunte dalla pagina del telefono (oltre a quelle dell'account). */
+    val extraPluginRepos = kotlinx.coroutines.flow.MutableStateFlow(
+        prefs.getString(KEY_PLUGIN_REPOS, "").orEmpty().lines().map { it.trim() }.filter { it.startsWith("http") },
+    )
+    fun savePluginRepos(text: String) {
+        val list = text.split('\n', ',', ' ').map { it.trim() }.filter { it.startsWith("http") }.distinct()
+        prefs.edit().putString(KEY_PLUGIN_REPOS, list.joinToString("\n")).apply()
+        extraPluginRepos.value = list
+        pluginSources.invalidate()
+    }
+
     val configServer by lazy { it.ron1n.tv.server.ConfigServer(this) }
     val deviceIp: String? get() = it.ron1n.tv.server.deviceIpAddress()
 
@@ -218,6 +248,7 @@ class AppGraph(private val context: Context) {
         const val KEY_NUVIO_KEY = "nuvio_key"
         const val KEY_TMDB = "tmdb_key"
         const val KEY_TEAMS = "sport_teams"
+        const val KEY_PLUGIN_REPOS = "plugin_repos"
         const val KEY_LAST_PLACE = "last_place"
     }
 }

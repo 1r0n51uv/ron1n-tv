@@ -171,6 +171,15 @@ class NuvioClient(
         return all
     }
 
+    /** Le raccolte di plugin dell'account (tabella plugins), in sola lettura. */
+    suspend fun accountPlugins(accessToken: String, ownerId: String): List<AccountPlugin> {
+        // Tutti i profili: in Nuvio le raccolte possono stare sul profilo principale o su un altro.
+        val query = "?select=url,name,enabled,sort_order,repo_type,profile_id" +
+            "&user_id=eq." + java.net.URLEncoder.encode(ownerId, "UTF-8") +
+            "&order=profile_id.asc,sort_order.asc"
+        return json.decodeFromString<List<AccountPlugin>>(get(PLUGINS + query, accessToken)).distinctBy { it.url.trim().trimEnd('/').lowercase() }
+    }
+
     private suspend fun get(endpoint: String, accessToken: String? = null): String = send(endpoint, null, accessToken)
 
     private suspend fun post(endpoint: String, body: JsonObject, accessToken: String? = null): String =
@@ -202,6 +211,7 @@ class NuvioClient(
         const val REGISTER_DEVICE = "/rest/v1/rpc/register_current_device"
         const val SYNC_OWNER = "/rest/v1/rpc/get_sync_owner"
         const val ADDONS = "/rest/v1/addons"
+        const val PLUGINS = "/rest/v1/plugins"
         const val PULL_WATCH_PROGRESS = "/rest/v1/rpc/sync_pull_watch_progress"
         const val PULL_LIBRARY = "/rest/v1/rpc/sync_pull_library"
         const val PUSH_WATCH_PROGRESS = "/rest/v1/rpc/sync_push_watch_progress"

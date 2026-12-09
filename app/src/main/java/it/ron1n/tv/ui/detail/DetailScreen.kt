@@ -109,7 +109,7 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
     fun target(ep: MetaVideo?, resume: Long, choose: Boolean = false): PlayTarget {
         val next = if (ep == null) emptyList() else episodes.dropWhile { it !== ep }.drop(1).take(20)
         return PlayTarget(
-            request = PlayRequest(type = if (isSeries) "series" else "movie", id = preview.id, name = title, year = year, season = ep?.season, episode = ep?.episode),
+            request = PlayRequest(type = if (isSeries) "series" else "movie", id = preview.id, name = title, year = year, season = ep?.season, episode = ep?.episode, tmdbId = meta?.tmdbId?.toString()),
             title = title,
             subtitle = ep?.let { "S${it.season} E${it.episode}" + (it.name ?: it.title)?.let { n -> " · $n" }.orEmpty() },
             resumeMs = resume,

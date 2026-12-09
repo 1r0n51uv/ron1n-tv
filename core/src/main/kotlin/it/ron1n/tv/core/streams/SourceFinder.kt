@@ -23,6 +23,8 @@ data class PlayRequest(
     val year: Int?,
     val season: Int? = null,
     val episode: Int? = null,
+    /** L'id TMDB, che i plugin di Nuvio vogliono (da Cinemeta o da TMDB). */
+    val tmdbId: String? = null,
 ) {
     val isEpisode get() = season != null && episode != null
     /** L'id che gli addon vogliono: per gli episodi "tt…:stagione:episodio". */
@@ -40,6 +42,8 @@ class SourceFinder(
     private val addonUrls: suspend () -> List<String>,
     private val xtream: () -> XtreamClient?,
     private val addonTimeoutMs: Long = 12_000,
+    /** Altre fonti (i plugin di Nuvio, che vivono nell'app). */
+    private val extraSources: suspend (PlayRequest) -> List<Source> = { emptyList() },
     /** Diario senza indirizzi né credenziali: solo nomi e conteggi. */
     private val log: (String) -> Unit = {},
 ) {
@@ -63,7 +67,8 @@ class SourceFinder(
             }
         }
         val fromIptv = async { safely { iptvSources(req) }.orEmpty() }
-        SourceRank.rank(fromAddons.awaitAll().flatten() + fromIptv.await())
+        val fromPlugins = async { safely { extraSources(req) }.orEmpty() }
+        SourceRank.rank(fromAddons.awaitAll().flatten() + fromIptv.await() + fromPlugins.await())
     }
 
     private suspend fun manifest(url: String): AddonManifest? = manifestLock.withLock {

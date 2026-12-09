@@ -115,3 +115,14 @@ data class LibraryEntry(
     val background: String? = null,
     @SerialName("added_at") val addedAt: Long = 0,
 )
+
+/** Una raccolta di plugin (scraper JavaScript) dell'account Nuvio. */
+@Serializable
+data class AccountPlugin(
+    val url: String,
+    val name: String? = null,
+    val enabled: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("repo_type") val repoType: String? = null,
+    @SerialName("profile_id") val profileId: Int = 1,
+)

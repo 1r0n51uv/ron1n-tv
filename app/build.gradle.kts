@@ -23,8 +23,10 @@ android {
         applicationId = "it.ron1n.tv"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.4.2"
+        versionCode = 7
+        versionName = "0.5.0"
+        // La TV usa solo armeabi-v7a (Fire OS 8 a 32 bit): niente altre librerie native nell'APK.
+        ndk { abiFilters += listOf("armeabi-v7a") }
 
     }
 
@@ -81,4 +83,9 @@ dependencies {
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
     implementation(libs.nanohttpd)
+    // Plugin di Nuvio: QuickJS (build di Nuvio), jsoup, gson e crypto-js come in ron1n-nuvio.
+    implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
+    implementation(libs.jsoup)
+    implementation(libs.gson)
+    implementation(libs.crypto.js)
 }

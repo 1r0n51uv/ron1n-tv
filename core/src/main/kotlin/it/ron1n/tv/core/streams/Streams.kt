@@ -39,6 +39,8 @@ data class Source(
     val detail: String,
     val facts: StreamFacts,
     val bingeGroup: String? = null,
+    /** Intestazioni HTTP che la fonte vuole (alcuni plugin le danno). */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** Quello che si capisce di una fonte dal suo testo (nome, titolo, file). */

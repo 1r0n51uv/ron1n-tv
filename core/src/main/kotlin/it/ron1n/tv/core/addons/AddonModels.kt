@@ -10,7 +10,27 @@ data class AddonManifest(
     val id: String,
     val name: String,
     val catalogs: List<AddonCatalog> = emptyList(),
-)
+    val resources: List<kotlinx.serialization.json.JsonElement> = emptyList(),
+    val types: List<String> = emptyList(),
+    val idPrefixes: List<String>? = null,
+) {
+    /** Offre la risorsa (es. "stream", "subtitles") per quel tipo e quell'id? Come lo decide Stremio. */
+    fun serves(resource: String, type: String, id: String): Boolean = resources.any { r ->
+        when (r) {
+            is kotlinx.serialization.json.JsonPrimitive -> r.content == resource &&
+                (types.isEmpty() || type in types) && prefixOk(idPrefixes, id)
+            is kotlinx.serialization.json.JsonObject -> {
+                val name = (r["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                val rTypes = (r["types"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                val rPrefixes = (r["idPrefixes"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                name == resource && (rTypes ?: types).let { it.isEmpty() || type in it } && prefixOk(rPrefixes ?: idPrefixes, id)
+            }
+            else -> false
+        }
+    }
+
+    private fun prefixOk(prefixes: List<String>?, id: String) = prefixes.isNullOrEmpty() || prefixes.any { id.startsWith(it) }
+}
 
 @Serializable
 data class AddonCatalog(
@@ -51,6 +71,16 @@ data class MetaPreview(
     val subtitle: String? = null,
     /** Avanzamento 0..1 per Continua a guardare. Non arriva dagli addon. */
     val progress: Float? = null,
+    val logo: String? = null,
+    val description: String? = null,
+    val genres: List<String> = emptyList(),
+    val runtime: String? = null,
+    /** Per Continua a guardare: episodio e punto da cui riprendere. */
+    val season: Int? = null,
+    val episode: Int? = null,
+    val resumeMs: Long? = null,
+    val remainingMs: Long? = null,
+    val episodeTitle: String? = null,
 )
 
 @Serializable
@@ -67,6 +97,15 @@ data class MetaDetail(
     val genres: List<String> = emptyList(),
     val imdbRating: String? = null,
     val videos: List<MetaVideo> = emptyList(),
+    val cast: List<String> = emptyList(),
+    val director: List<String> = emptyList(),
+    val writer: List<String> = emptyList(),
+    val country: String? = null,
+    val language: String? = null,
+    val released: String? = null,
+    val status: String? = null,
+    val trailers: List<MetaTrailer> = emptyList(),
+    @SerialName("app_extras") val appExtras: MetaExtras? = null,
 ) {
     /** Le stagioni vere (lo 0 sono gli speciali, in fondo). */
     val seasons: List<Int> get() = videos.mapNotNull { it.season }.distinct().sortedWith(compareBy({ it == 0 }, { it }))
@@ -90,3 +129,12 @@ internal data class MetaResponse(val meta: MetaDetail? = null)
 
 @Serializable
 internal data class CatalogResponse(val metas: List<MetaPreview> = emptyList())
+
+@Serializable
+data class MetaTrailer(val source: String = "", val type: String? = null)
+
+@Serializable
+data class MetaExtras(val cast: List<CastMember> = emptyList())
+
+@Serializable
+data class CastMember(val name: String = "", val character: String? = null, val photo: String? = null)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 · 2026-12-09
+- Home e scheda del titolo con la disposizione di Nuvio (anteprima del titolo a fuoco, Continua a guardare a card orizzontali, logo, pulsanti, episodi a card larghe, cast), nello stile vetro tvOS.
+- Fonti e Play: addon dell'account e VOD del provider IPTV come fonte, audio italiano prima della qualità; parte la migliore, Su apre l'elenco; ripiego automatico sulla fonte successiva.
+- Player: riprende dal punto salvato, sottotitoli italiani solo se l'audio non è italiano (anche dagli addon), salta sigla con IntroDb, prossimo episodio con conto alla rovescia, avanzamento salvato sull'account.
+- TV in diretta: guida a griglia con catch-up, guida in sovrimpressione con Sinistra nel player.
+- Fascia sport in Home (ESPN): partite delle squadre seguite e canale IPTV dove vederle.
+- Pagina del telefono: chiave TMDB (trame e titoli in italiano) e squadre seguite.
+- All'avvio riapre dove eri rimasto; dal player torna alla scheda con Riprendi a fuoco.
+- Cerca: Su dal campo torna alla barra in alto.
+
 ## 0.3.0 · 2026-12-09
 - Righe personali dall'account Nuvio: Continua a guardare, Nuovi episodi, In arrivo questa settimana.
 - Barra delle schede circolare; le schede si aprono solo spostandosi con le frecce.

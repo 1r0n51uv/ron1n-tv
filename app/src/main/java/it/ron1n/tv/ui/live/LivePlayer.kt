@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -45,6 +47,10 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import it.ron1n.tv.core.iptv.LiveChannel
+import it.ron1n.tv.core.iptv.EpgEntry
+import it.ron1n.tv.ui.theme.FocusCard
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import it.ron1n.tv.ui.theme.GlassPanel
 import it.ron1n.tv.ui.theme.TvColors
 import it.ron1n.tv.ui.theme.TvType
@@ -57,12 +63,13 @@ import kotlinx.coroutines.delay
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit, vm: LiveViewModel = viewModel()) {
+fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit, catchupUrl: String? = null, vm: LiveViewModel = viewModel()) {
     val context = LocalContext.current
     var index by remember { mutableIntStateOf(startIndex) }
     var bannerStamp by remember { mutableIntStateOf(0) }
     var showBanner by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showList by remember { mutableStateOf(false) }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val channel = channels[index]
     val player = remember { ExoPlayer.Builder(context).build().apply { playWhenReady = true } }
@@ -85,7 +92,8 @@ fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit
     }
     LaunchedEffect(index) {
         error = null
-        vm.urlOf(channel)?.let { url ->
+        // Il catch-up vale solo per il canale da cui si parte; cambiando canale si torna alla diretta.
+        (if (index == startIndex && catchupUrl != null) catchupUrl else vm.urlOf(channel))?.let { url ->
             player.setMediaItem(MediaItem.fromUri(url))
             player.prepare()
         }
@@ -97,7 +105,7 @@ fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit
         showBanner = false
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    BackHandler(onBack = onClose)
+    BackHandler { if (showList) showList = false else onClose() }
 
     Box(
         Modifier
@@ -105,11 +113,13 @@ fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit
             .background(Color.Black)
             .focusRequester(focus)
             .onKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (showList || e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (e.key) {
                     Key.DirectionUp, Key.ChannelUp -> { index = (index - 1 + channels.size) % channels.size; true }
                     Key.DirectionDown, Key.ChannelDown -> { index = (index + 1) % channels.size; true }
-                    Key.DirectionCenter, Key.Enter, Key.DirectionLeft, Key.DirectionRight -> { bannerStamp++; true }
+                    // Sinistra: la guida in sovrimpressione con i canali della categoria.
+                    Key.DirectionLeft -> { showList = true; true }
+                    Key.DirectionCenter, Key.Enter, Key.DirectionRight -> { bannerStamp++; true }
                     else -> false
                 }
             }
@@ -127,8 +137,11 @@ fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit
             },
             modifier = Modifier.fillMaxSize(),
         )
+        if (showList) {
+            ChannelOverlay(channels, index, ui.epg, onFocus = { vm.focusChannel(it) }, onPick = { index = it; showList = false; runCatching { focus.requestFocus() } })
+        }
         AnimatedVisibility(
-            visible = showBanner || error != null,
+            visible = (showBanner || error != null) && !showList,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp),
@@ -145,4 +158,40 @@ fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit
             }
         }
     }
+}
+
+/** La guida in sovrimpressione: i canali della categoria a sinistra, con ciò che è in onda. */
+@Composable
+private fun ChannelOverlay(
+    channels: List<LiveChannel>,
+    current: Int,
+    epg: Map<Long, List<EpgEntry>>,
+    onFocus: (LiveChannel) -> Unit,
+    onPick: (Int) -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
+    GlassPanel(Modifier.padding(start = 32.dp, top = 32.dp, bottom = 32.dp).width(520.dp).fillMaxSize(), corner = 24.dp) {
+        LazyColumn(state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            itemsIndexed(channels, key = { _, c -> c.streamId }) { i, ch ->
+                val (now, _) = nowNext(epg[ch.streamId])
+                FocusCard(
+                    Modifier.fillMaxSize().height(58.dp)
+                        .then(if (i == current) Modifier.focusRequester(first) else Modifier)
+                        .onFocusChanged { f -> if (f.isFocused) onFocus(ch) },
+                    corner = 12.dp,
+                    glassFill = false,
+                    onClick = { onPick(i) },
+                ) { focused ->
+                    Column(
+                        Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text(listOfNotNull(ch.number?.toString(), ch.name).joinToString("  "), style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text), maxLines = 1)
+                        now?.let { Text(it.title, style = TvType.Caption.copy(color = if (focused) Color(0x99000000) else TvColors.TextSecondary), maxLines = 1) }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }

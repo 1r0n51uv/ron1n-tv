@@ -37,6 +37,8 @@ class PersonalRows(
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val maxParallel: Int = 4,
+    /** Traduzione dei metadati (TMDB in italiano), se configurata. */
+    private val translate: suspend (MetaDetail) -> MetaDetail = { it },
 ) {
     suspend fun load(): List<CatalogRow> = coroutineScope {
         val progressAsync = async { safely { account.withToken { client.watchProgress(it) } }.orEmpty() }
@@ -48,7 +50,7 @@ class PersonalRows(
         val wanted = (continueEntries.map { it.contentType to it.contentId } + series.map { it.contentType to it.contentId }).distinct()
         val gate = Semaphore(maxParallel)
         val metas = wanted.map { (type, id) ->
-            async { gate.withPermit { id to safely { addons.meta(metaAddonUrl, metaType(type), id) } } }
+            async { gate.withPermit { id to safely { addons.meta(metaAddonUrl, metaType(type), id)?.let { translate(it) } } } }
         }.awaitAll().toMap()
         val byId = library.associateBy { it.contentId }
 
@@ -56,7 +58,7 @@ class PersonalRows(
         val rows = mutableListOf<CatalogRow>()
         continueEntries.mapNotNull { entry -> continueCard(entry, metas[entry.contentId], byId[entry.contentId]) }
             .takeIf { it.isNotEmpty() }
-            ?.let { rows += CatalogRow("me:continue", "Continua a guardare", "Nuvio", it) }
+            ?.let { rows += CatalogRow("me:continue", "Continua a guardare", "Nuvio", it, wide = true) }
         episodeCards(series, metas, from = now - 7 * DAY_MS, to = now, upcoming = false)
             .takeIf { it.isNotEmpty() }
             ?.let { rows += CatalogRow("me:new", "Nuovi episodi", "Nuvio", it) }
@@ -69,14 +71,25 @@ class PersonalRows(
     private fun continueCard(entry: WatchProgressEntry, meta: MetaDetail?, saved: LibraryEntry?): MetaPreview? {
         val name = meta?.name?.takeIf { it.isNotBlank() } ?: saved?.name?.takeIf { it.isNotBlank() } ?: return null
         val subtitle = if (entry.season != null && entry.episode != null) "S${entry.season} E${entry.episode}" else null
+        val ep = meta?.videos?.firstOrNull { it.season == entry.season && it.episode == entry.episode }
         return MetaPreview(
             id = entry.contentId,
             type = entry.contentType,
             name = name,
             poster = meta?.poster ?: saved?.poster,
-            background = meta?.background ?: saved?.background,
+            background = ep?.thumbnail ?: meta?.background ?: saved?.background,
             subtitle = subtitle,
             progress = entry.fraction,
+            logo = meta?.logo,
+            description = ep?.overview ?: ep?.description ?: meta?.description,
+            genres = meta?.genres.orEmpty(),
+            releaseInfo = meta?.releaseInfo,
+            imdbRating = meta?.imdbRating,
+            season = entry.season,
+            episode = entry.episode,
+            resumeMs = entry.position,
+            remainingMs = (entry.duration - entry.position).coerceAtLeast(0),
+            episodeTitle = ep?.name ?: ep?.title,
         )
     }
 
@@ -103,7 +116,16 @@ class PersonalRows(
                 type = saved.contentType,
                 name = meta.name.ifBlank { saved.name },
                 poster = meta.poster ?: saved.poster,
+                background = episode.thumbnail ?: meta.background,
                 subtitle = label.ifBlank { null },
+                logo = meta.logo,
+                description = episode.overview ?: episode.description ?: meta.description,
+                genres = meta.genres,
+                releaseInfo = meta.releaseInfo,
+                imdbRating = meta.imdbRating,
+                season = episode.season,
+                episode = episode.episode,
+                episodeTitle = episode.name ?: episode.title,
             )
         }
             .sortedBy { (at, _) -> if (upcoming) at else -at }

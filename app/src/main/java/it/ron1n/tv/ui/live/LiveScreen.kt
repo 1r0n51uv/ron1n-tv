@@ -64,6 +64,8 @@ data class LiveUi(
     val selected: String? = null,
     val channels: List<LiveChannel> = emptyList(),
     val epg: Map<Long, List<EpgEntry>> = emptyMap(),
+    val day: Map<Long, List<EpgEntry>> = emptyMap(),
+    val grid: Boolean = false,
 )
 
 class LiveViewModel(app: Application) : AndroidViewModel(app) {
@@ -120,6 +122,20 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun urlOf(channel: LiveChannel) = graph.xtream?.liveUrl(channel.streamId)
+
+    fun setGrid(on: Boolean) { _ui.value = _ui.value.copy(grid = on) }
+
+    private val dayLoading = mutableSetOf<Long>()
+    fun needDay(channel: LiveChannel) {
+        if (_ui.value.day.containsKey(channel.streamId) || !dayLoading.add(channel.streamId)) return
+        viewModelScope.launch {
+            val entries = runCatching { graph.xtream?.dayEpg(channel.streamId) }.getOrNull().orEmpty()
+            _ui.value = _ui.value.copy(day = _ui.value.day + (channel.streamId to entries))
+        }
+    }
+
+    fun catchupUrl(channel: LiveChannel, e: EpgEntry) =
+        graph.xtream?.timeshiftUrl(channel.streamId, e.startMs, ((e.endMs - e.startMs) / 60_000).toInt().coerceAtLeast(1))
 }
 
 private val hhmm = SimpleDateFormat("HH:mm", Locale.ITALIAN)
@@ -135,7 +151,7 @@ fun EpgEntry.label() = hhmm.format(Date(startMs)) + "  " + title
 
 /** TV in diretta: categorie a sinistra, canali a destra con ciò che è in onda. OK apre il canale. */
 @Composable
-fun LiveScreen(entry: FocusRequester, onPlay: (List<LiveChannel>, Int) -> Unit, vm: LiveViewModel = viewModel()) {
+fun LiveScreen(entry: FocusRequester, onPlay: (List<LiveChannel>, Int) -> Unit, onCatchup: (List<LiveChannel>, Int, String) -> Unit = { l, i, _ -> onPlay(l, i) }, vm: LiveViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     when {
         !ui.configured -> CalmPlaceholder("Nessuna sorgente IPTV: configurala dal telefono in Impostazioni.")
@@ -155,9 +171,33 @@ fun LiveScreen(entry: FocusRequester, onPlay: (List<LiveChannel>, Int) -> Unit, 
                     }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                itemsIndexed(ui.channels, key = { _, c -> c.streamId }) { index, ch ->
-                    ChannelRow(ch, ui.epg[ch.streamId], onFocus = { vm.focusChannel(ch) }, onClick = { onPlay(ui.channels, index) })
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Elenco o guida a griglia.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ListRow(selected = !ui.grid, modifier = Modifier.width(120.dp), onClick = { vm.setGrid(false) }) { f ->
+                        Text("Canali", style = TvType.Tab.copy(color = if (f) TvColors.FocusText else TvColors.Text))
+                    }
+                    ListRow(selected = ui.grid, modifier = Modifier.width(120.dp), onClick = { vm.setGrid(true) }) { f ->
+                        Text("Guida", style = TvType.Tab.copy(color = if (f) TvColors.FocusText else TvColors.Text))
+                    }
+                }
+                if (ui.grid) {
+                    GuideGrid(
+                        channels = ui.channels,
+                        day = ui.day,
+                        onNeedDay = vm::needDay,
+                        onWatch = { index, e ->
+                            val ch = ui.channels[index]
+                            val url = e?.let { vm.catchupUrl(ch, it) }
+                            if (url != null) onCatchup(ui.channels, index, url) else onPlay(ui.channels, index)
+                        },
+                    )
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        itemsIndexed(ui.channels, key = { _, c -> c.streamId }) { index, ch ->
+                            ChannelRow(ch, ui.epg[ch.streamId], onFocus = { vm.focusChannel(ch) }, onClick = { onPlay(ui.channels, index) })
+                        }
+                    }
                 }
             }
         }

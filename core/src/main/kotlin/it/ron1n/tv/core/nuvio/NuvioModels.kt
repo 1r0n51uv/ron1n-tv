@@ -98,6 +98,11 @@ data class WatchProgressEntry(
     @SerialName("progress_key") val progressKey: String = "",
 ) {
     val fraction: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+    companion object {
+        fun progressKey(contentId: String, season: Int?, episode: Int?) =
+            if (season != null && episode != null) "${contentId}_s${season}e$episode" else contentId
+    }
 }
 
 /** Un titolo della libreria dell'account (RPC sync_pull_library). */

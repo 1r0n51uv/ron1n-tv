@@ -33,6 +33,18 @@ class AddonClient(
         return json.decodeFromString<CatalogResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).metas
     }
 
+    /** Le fonti di un titolo (per un episodio l'id è "tt…:stagione:episodio"). */
+    suspend fun streams(addonUrl: String, type: String, id: String): List<it.ron1n.tv.core.streams.AddonStream> {
+        val path = "/stream/${encodePath(type)}/${encodePath(id)}.json"
+        return json.decodeFromString<it.ron1n.tv.core.streams.StreamsResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).streams
+    }
+
+    /** Sottotitoli dagli addon che li offrono. */
+    suspend fun subtitles(addonUrl: String, type: String, id: String): List<it.ron1n.tv.core.streams.AddonSubtitle> {
+        val path = "/subtitles/${encodePath(type)}/${encodePath(id)}.json"
+        return json.decodeFromString<it.ron1n.tv.core.streams.SubtitlesResponse>(get(addonBaseUrl(addonUrl) + path + addonQuery(addonUrl))).subtitles
+    }
+
     /** I dettagli di un titolo (episodi compresi); null se l'addon non lo conosce. */
     suspend fun meta(addonUrl: String, type: String, id: String): MetaDetail? {
         val path = "/meta/${encodePath(type)}/${encodePath(id)}.json"

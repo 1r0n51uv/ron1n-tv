@@ -22,8 +22,8 @@ android {
         applicationId = "it.ron1n.tv"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
 
         buildConfigField("String", "NUVIO_SUPABASE_URL", local("NUVIO_SUPABASE_URL"))
         buildConfigField("String", "NUVIO_SUPABASE_ANON_KEY", local("NUVIO_SUPABASE_ANON_KEY"))

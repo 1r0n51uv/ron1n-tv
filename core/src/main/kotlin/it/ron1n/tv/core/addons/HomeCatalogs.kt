@@ -13,6 +13,8 @@ data class CatalogRow(
     val title: String,
     val addonName: String,
     val items: List<MetaPreview>,
+    /** Card orizzontali (Continua a guardare), come in Nuvio. */
+    val wide: Boolean = false,
 )
 
 /** Un catalogo da mostrare in Home, prima di scaricarne i titoli. */

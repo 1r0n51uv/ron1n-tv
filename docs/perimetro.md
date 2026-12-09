@@ -49,6 +49,9 @@
 Registrazioni, VPN, download, Usenet, torrent, Stalker, Multiview, Suggeriti AI, profili multipli, Trakt/Simkl, suoni, temi chiari, tutto ciò che viene da 1r0-iptv.
 
 ## Ancora aperto
+- Plugin Nuvio (motore QuickJS): decisi, non ancora implementati.
+- Aggiornamenti dalle release GitHub: il repository è privato, quindi la TV per scaricarle avrebbe bisogno di un token; da decidere (token in sola lettura dalla pagina del telefono, o release pubblicate altrove).
+- mpv come ripiego: per ora il ripiego è passare da soli alla fonte successiva.
 - Ricerca vocale: Alexa non usabile. Proposta: pulsante microfono a schermo come in Nuvio (ui/screens/search/SearchScreen.kt, SpeechRecognizer, visibile solo se disponibile) più ricerca dal telefono come riserva.
 
 ## Note tecniche: login QR di Nuvio (da ron1n-nuvio)

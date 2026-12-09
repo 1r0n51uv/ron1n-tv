@@ -48,6 +48,12 @@ import it.ron1n.tv.core.addons.CINEMETA_URL
 import it.ron1n.tv.core.addons.MetaDetail
 import it.ron1n.tv.core.addons.MetaPreview
 import it.ron1n.tv.core.addons.MetaVideo
+import it.ron1n.tv.core.addons.CastMember
+import it.ron1n.tv.core.nuvio.parseTimestampMs
+import it.ron1n.tv.core.streams.PlayRequest
+import it.ron1n.tv.ui.home.ImdbBadge
+import it.ron1n.tv.ui.player.PlayTarget
+import androidx.compose.ui.draw.clip
 import it.ron1n.tv.graph
 import it.ron1n.tv.ui.home.ActivityIndicator
 import it.ron1n.tv.ui.theme.FocusCard
@@ -73,25 +79,53 @@ class DetailViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val type = if (preview.type.lowercase() in setOf("series", "tv", "show")) "series" else "movie"
             val meta = runCatching { graph.addonClient.meta(CINEMETA_URL, type, preview.id) }.getOrNull()
+                ?.let { runCatching { graph.tmdb.italian(it) }.getOrDefault(it) }
             _ui.value = DetailUi(loading = false, meta = meta)
         }
     }
 }
 
 /**
- * La scheda del titolo: qui sì la copertina grande (non in Home), trama, dati, Riproduci/Riprendi e, per
- * le serie, stagioni ed episodi. Il Play arriva con il blocco fonti: per ora il pulsante lo dice.
+ * La scheda del titolo, con la disposizione di Nuvio: immagine a tutto schermo, logo, Riproduci o
+ * Riprendi con i pulsanti tondi, il prossimo episodio, regista o sceneggiatori, trama, generi, anno,
+ * IMDb, durata, paese, lingua; poi stagioni ed episodi e il cast.
  */
 @Composable
-fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, vm: DetailViewModel = viewModel(key = "detail")) {
+fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) -> Unit, vm: DetailViewModel = viewModel(key = "detail")) {
     LaunchedEffect(preview.id) { vm.load(preview) }
     val ui by vm.ui.collectAsStateWithLifecycle()
-    var notice by remember { mutableStateOf<String?>(null) }
     val primary = remember { FocusRequester() }
     BackHandler(onBack = onBack)
 
     val meta = ui.meta
     val context = LocalContext.current
+    val isSeries = preview.type.lowercase() in setOf("series", "tv", "show")
+    val year = (meta?.releaseInfo ?: preview.releaseInfo)?.take(4)?.toIntOrNull()
+    val title = meta?.name?.ifBlank { null } ?: preview.name
+    val episodes = meta?.videos.orEmpty().filter { (it.season ?: 0) > 0 }.sortedWith(compareBy({ it.season }, { it.episode }))
+    val resumeEp = episodes.firstOrNull { it.season == preview.season && it.episode == preview.episode }
+
+    fun target(ep: MetaVideo?, resume: Long, choose: Boolean = false): PlayTarget {
+        val next = if (ep == null) emptyList() else episodes.dropWhile { it !== ep }.drop(1).take(20)
+        return PlayTarget(
+            request = PlayRequest(type = if (isSeries) "series" else "movie", id = preview.id, name = title, year = year, season = ep?.season, episode = ep?.episode),
+            title = title,
+            subtitle = ep?.let { "S${it.season} E${it.episode}" + (it.name ?: it.title)?.let { n -> " · $n" }.orEmpty() },
+            resumeMs = resume,
+            nextEpisodes = next,
+            chooseSource = choose,
+        )
+    }
+    // Riproduci: film, o il primo episodio; Riprendi: dove eri rimasto.
+    val playTarget = when {
+        preview.resumeMs != null && (!isSeries || resumeEp != null) -> target(resumeEp, preview.resumeMs ?: 0)
+        isSeries -> target(episodes.firstOrNull(), 0)
+        else -> target(null, 0)
+    }
+    val resumeLabel = if (preview.resumeMs != null) {
+        "Riprendi" + if (preview.season != null) " ${preview.season}×${preview.episode}" else ""
+    } else "Riproduci"
+
     Box(
         Modifier
             .fillMaxSize()
@@ -109,117 +143,194 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, vm: DetailViewModel =
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // Oscura da sinistra e dal basso perché il testo resti leggibile sull'immagine.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF20F0F10), 0.55f to Color(0x990F0F10), 1f to Color(0x000F0F10))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color(0x000F0F10), 1f to Color(0xF20F0F10))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF20F0F10), 0.5f to Color(0xB30F0F10), 1f to Color(0x330F0F10))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color(0x000F0F10), 1f to Color(0xE60F0F10))))
 
-        LazyColumn(contentPadding = PaddingValues(start = 64.dp, end = 64.dp, top = 72.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 150.dp, bottom = 64.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             item {
-                Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(meta?.name?.ifBlank { null } ?: preview.name, style = TvType.LargeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val facts = listOfNotNull(
-                        meta?.releaseInfo,
-                        meta?.runtime,
-                        meta?.genres?.take(3)?.joinToString(", ")?.ifBlank { null },
-                        meta?.imdbRating?.let { "IMDb $it" },
-                    )
-                    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), style = TvType.Caption)
-                    meta?.description?.let {
-                        Text(it, style = TvType.Body.copy(color = TvColors.TextSecondary), maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    val resume = preview.progress != null
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        DetailButton(
-                            label = if (resume) "Riprendi" + (preview.subtitle?.let { " $it" } ?: "") else "Riproduci",
-                            modifier = Modifier.focusRequester(primary),
-                            onClick = { notice = "La riproduzione arriva con il blocco fonti e Play." },
+                Column(Modifier.width(600.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val logo = meta?.logo ?: preview.logo
+                    if (!logo.isNullOrBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(logo).size(800, 260).build(),
+                            contentDescription = title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.CenterStart,
+                            modifier = Modifier.height(110.dp).width(420.dp),
                         )
-                        if (resume) DetailButton("Dall'inizio", onClick = { notice = "La riproduzione arriva con il blocco fonti e Play." })
+                    } else {
+                        Text(title, style = TvType.LargeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    notice?.let { Text(it, style = TvType.Caption) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PillButton(resumeLabel, Modifier.focusRequester(primary)) { onPlay(playTarget) }
+                        RoundButton("☰", "Fonti") { onPlay(playTarget.copy(chooseSource = true)) }
+                        if (preview.resumeMs != null) RoundButton("↺", "Dall'inizio") { onPlay(playTarget.copy(resumeMs = 0)) }
+                    }
+                    nextAiring(meta)?.let { InfoChip(it) }
+                    val people = when {
+                        !meta?.director.isNullOrEmpty() -> "Regista: " + meta!!.director.take(3).joinToString(", ")
+                        !meta?.writer.isNullOrEmpty() -> "Sceneggiatore: " + meta!!.writer.take(4).joinToString(", ")
+                        else -> null
+                    }
+                    people?.let { Text(it, style = TvType.Body.copy(color = TvColors.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    (meta?.description ?: preview.description)?.let {
+                        Text(it, style = TvType.Body, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val facts = listOfNotNull(meta?.genres?.take(3)?.joinToString(" • ")?.ifBlank { null }, meta?.releaseInfo)
+                        if (facts.isNotEmpty()) Text(facts.joinToString("   •   "), style = TvType.Body.copy(color = TvColors.TextSecondary))
+                        (meta?.imdbRating ?: preview.imdbRating)?.takeIf { it.isNotBlank() }?.let { ImdbBadge(it) }
+                    }
+                    val more = listOfNotNull(meta?.runtime, meta?.country?.split(",")?.firstOrNull()?.trim(), meta?.language?.uppercase())
+                    if (more.isNotEmpty()) Text(more.joinToString("   •   "), style = TvType.Body)
                     if (ui.loading && meta == null) ActivityIndicator(24.dp)
                 }
             }
-            if (meta != null && meta.videos.isNotEmpty()) {
-                item { Episodes(meta) }
+            if (episodes.isNotEmpty()) {
+                item { Episodes(meta!!, preview, onPlayEpisode = { ep -> onPlay(target(ep, if (ep === resumeEp) preview.resumeMs ?: 0 else 0)) }) }
+            }
+            val cast = meta?.appExtras?.cast.orEmpty().ifEmpty { meta?.cast.orEmpty().map { CastMember(it) } }
+            if (cast.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("Cast", style = TvType.Headline)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                            items(cast.take(20)) { CastFace(it) }
+                        }
+                    }
+                }
             }
         }
     }
     LaunchedEffect(Unit) { runCatching { primary.requestFocus() } }
 }
 
+private fun nextAiring(meta: MetaDetail?): String? {
+    meta ?: return null
+    val now = System.currentTimeMillis()
+    val next = meta.videos.filter { (it.season ?: 0) > 0 }
+        .mapNotNull { v -> parseTimestampMs(v.released)?.let { it to v } }
+        .filter { it.first > now }
+        .minByOrNull { it.first } ?: return null
+    val day = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.ITALIAN).format(java.util.Date(next.first))
+    return "Prossimo episodio: S${next.second.season} E${next.second.episode} · $day"
+}
+
 @Composable
-private fun DetailButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusCard(modifier.height(52.dp).width(240.dp), corner = 26.dp, onClick = onClick) { focused ->
+private fun InfoChip(text: String) {
+    Box(Modifier.background(Color(0x99000000), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text("📅  $text", style = TvType.Body)
+    }
+}
+
+@Composable
+private fun PillButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FocusCard(modifier.height(56.dp).width(250.dp), corner = 28.dp, onClick = onClick) { focused ->
         Box(
-            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(26.dp)),
+            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color(0x33FFFFFF), RoundedCornerShape(28.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("▶  $label", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** Stagioni come schede testuali, episodi in riga con la miniatura. */
 @Composable
-private fun Episodes(meta: MetaDetail) {
-    val seasons = meta.seasons
-    var season by remember(meta.id) { mutableStateOf(seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull() ?: 1) }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun RoundButton(glyph: String, label: String, onClick: () -> Unit) {
+    FocusCard(Modifier.size(56.dp), corner = 28.dp, onClick = onClick) { focused ->
+        Box(Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
+            Text(glyph, style = TvType.Headline.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
+        }
+    }
+}
+
+@Composable
+private fun CastFace(member: CastMember) {
+    val context = LocalContext.current
+    Column(Modifier.width(120.dp), horizontalAlignment = Alignment.Start) {
+        Box(
+            Modifier.size(100.dp).background(Color(0x26FFFFFF), androidx.compose.foundation.shape.CircleShape).clip(androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!member.photo.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(member.photo).size(200, 200).build(),
+                    contentDescription = member.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(member.name.take(1), style = TvType.Title)
+            }
+        }
+        Text(member.name, style = TvType.Caption.copy(color = TvColors.Text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        member.character?.let { Text(it, style = TvType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** Stagioni come pillole, episodi in card larghe con immagine, numero, titolo, trama, durata e data. */
+@Composable
+private fun Episodes(meta: MetaDetail, preview: MetaPreview, onPlayEpisode: (MetaVideo) -> Unit) {
+    val seasons = meta.seasons.filter { it > 0 }
+    var season by remember(meta.id) { mutableStateOf(preview.season?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1) }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(seasons) { s ->
-                FocusCard(Modifier.height(40.dp), corner = 20.dp, onClick = { season = s }) { focused ->
+                FocusCard(Modifier.height(48.dp), corner = 24.dp, onClick = { season = s }) { focused ->
                     Box(
-                        Modifier
-                            .background(
-                                when {
-                                    focused -> TvColors.Focus
-                                    s == season -> TvColors.Separator
-                                    else -> Color.Transparent
-                                },
-                                RoundedCornerShape(20.dp),
-                            )
-                            .padding(horizontal = 18.dp, vertical = 9.dp),
+                        Modifier.background(
+                            when {
+                                focused -> TvColors.Focus
+                                s == season -> Color(0x40FFFFFF)
+                                else -> Color.Transparent
+                            },
+                            RoundedCornerShape(24.dp),
+                        ).padding(horizontal = 22.dp, vertical = 11.dp),
                     ) {
-                        Text(
-                            if (s == 0) "Speciali" else "Stagione $s",
-                            style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text),
-                        )
+                        Text("Stagione $s", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
                     }
                 }
             }
         }
         val episodes = meta.videos.filter { it.season == season }.sortedBy { it.episode ?: 0 }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            items(episodes, key = { it.id.ifBlank { "${it.season}:${it.episode}" } }) { ep -> EpisodeCard(ep) }
+            items(episodes, key = { it.id.ifBlank { "${it.season}:${it.episode}" } }) { ep ->
+                val current = ep.season == preview.season && ep.episode == preview.episode
+                EpisodeCard(ep, if (current) preview.progress else null) { onPlayEpisode(ep) }
+            }
         }
     }
 }
 
 @Composable
-private fun EpisodeCard(ep: MetaVideo) {
+private fun EpisodeCard(ep: MetaVideo, progress: Float?, onClick: () -> Unit) {
     val context = LocalContext.current
-    Column(Modifier.width(240.dp)) {
-        FocusCard(Modifier.size(240.dp, 135.dp), corner = 12.dp, glassFill = ep.thumbnail.isNullOrBlank()) {
-            if (!ep.thumbnail.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(ep.thumbnail).size(480, 270).build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+    FocusCard(Modifier.size(320.dp, 206.dp), corner = 16.dp, glassFill = ep.thumbnail.isNullOrBlank(), onClick = onClick) {
+        if (!ep.thumbnail.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(ep.thumbnail).size(640, 412).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.2f to Color(0x33000000), 1f to Color(0xE6000000))))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(Modifier.background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text("EPISODIO ${ep.episode ?: ""}", style = TvType.Caption.copy(color = TvColors.Text))
+            }
+            Text(ep.name ?: ep.title ?: "Episodio", style = TvType.Tab, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (ep.overview ?: ep.description)?.let { Text(it, style = TvType.Caption.copy(color = TvColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            parseTimestampMs(ep.released)?.let {
+                Text(java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.ITALIAN).format(java.util.Date(it)), style = TvType.Caption)
             }
         }
-        Text(
-            "${ep.episode ?: ""}. ${ep.name ?: ep.title ?: "Episodio"}",
-            style = TvType.Caption.copy(color = TvColors.Text),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        (ep.overview ?: ep.description)?.let {
-            Text(it, style = TvType.Caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        progress?.let {
+            androidx.compose.foundation.Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(10.dp).padding(horizontal = 14.dp, vertical = 3.dp)) {
+                val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
+                drawRoundRect(Color(0x55FFFFFF), cornerRadius = r)
+                drawRoundRect(Color.White, size = size.copy(width = size.width * it.coerceIn(0.03f, 1f)), cornerRadius = r)
+            }
         }
     }
 }

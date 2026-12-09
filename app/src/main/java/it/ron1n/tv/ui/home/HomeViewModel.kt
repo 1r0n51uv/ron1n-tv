@@ -19,6 +19,8 @@ data class HomeUi(
     val loading: Boolean = true,
     val signedIn: Boolean = false,
     val catalogRows: List<CatalogRow> = emptyList(),
+    val personalCount: Int = 0,
+    val matches: List<it.ron1n.tv.core.sport.Match> = emptyList(),
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -33,9 +35,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.value = _ui.value.copy(loading = true, signedIn = signedIn)
                 // Prima le righe personali (se c'è l'account), poi i cataloghi degli addon.
                 val personal = async { if (signedIn) graph.personalRows.load() else emptyList() }
+                val sport = async { runCatching { graph.sports.upcoming(graph.teams.value.split(",")) }.getOrDefault(emptyList()).take(12) }
                 val catalogs = graph.homeCatalogs.catalogs(graph.homeAddonUrls())
                 val rows = graph.homeCatalogs.rows(catalogs)
-                _ui.value = HomeUi(loading = false, signedIn = signedIn, catalogRows = personal.await() + rows)
+                val mine = personal.await()
+                _ui.value = HomeUi(loading = false, signedIn = signedIn, catalogRows = mine + rows, personalCount = mine.size, matches = sport.await())
             } }
         }
     }

@@ -116,6 +116,28 @@ class NuvioClient(
     suspend fun watchProgress(accessToken: String, profileId: Int = 1): List<WatchProgressEntry> =
         json.decodeFromString(post(PULL_WATCH_PROGRESS, buildJsonObject { put("p_profile_id", profileId) }, accessToken))
 
+    /** Salva un avanzamento sull'account (come Nuvio: chiave "id" o "id_sXeY"). */
+    suspend fun pushWatchProgress(accessToken: String, entry: WatchProgressEntry, originClientId: String, profileId: Int = 1) {
+        val params = buildJsonObject {
+            put("p_entries", kotlinx.serialization.json.buildJsonArray {
+                add(buildJsonObject {
+                    put("content_id", entry.contentId)
+                    put("content_type", entry.contentType)
+                    put("video_id", entry.videoId)
+                    entry.season?.let { put("season", it) }
+                    entry.episode?.let { put("episode", it) }
+                    put("position", entry.position)
+                    put("duration", entry.duration)
+                    put("last_watched", entry.lastWatched)
+                    put("progress_key", entry.progressKey)
+                })
+            })
+            put("p_profile_id", profileId)
+            put("p_origin_client_id", originClientId)
+        }
+        post(PUSH_WATCH_PROGRESS, params, accessToken)
+    }
+
     /** La libreria del profilo, a pagine. */
     suspend fun library(accessToken: String, profileId: Int = 1, pageSize: Int = 200, maxItems: Int = 1000): List<LibraryEntry> {
         val all = mutableListOf<LibraryEntry>()
@@ -167,6 +189,7 @@ class NuvioClient(
         const val ADDONS = "/rest/v1/addons"
         const val PULL_WATCH_PROGRESS = "/rest/v1/rpc/sync_pull_watch_progress"
         const val PULL_LIBRARY = "/rest/v1/rpc/sync_pull_library"
+        const val PUSH_WATCH_PROGRESS = "/rest/v1/rpc/sync_push_watch_progress"
 
         private val JSON_MEDIA = "application/json".toMediaType()
 

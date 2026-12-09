@@ -54,6 +54,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
 import it.ron1n.tv.ui.theme.TabIcons
 import it.ron1n.tv.ui.detail.DetailScreen
+import it.ron1n.tv.graph
+import it.ron1n.tv.ui.live.LiveLookup
+import kotlinx.coroutines.launch
+import it.ron1n.tv.ui.player.PlayTarget
+import it.ron1n.tv.ui.player.PlayerScreen
 import it.ron1n.tv.ui.search.SearchScreen
 import it.ron1n.tv.ui.live.LivePlayer
 import it.ron1n.tv.ui.live.LiveScreen
@@ -82,13 +87,23 @@ enum class TopTab(val label: String, val icon: ImageVector, val iconOnly: Boolea
 /** Schede in alto (niente barra laterale), che spariscono scorrendo la Home. */
 @Composable
 fun RonTvRoot() {
-    var tab by rememberSaveable { mutableStateOf(TopTab.Home) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var tab by rememberSaveable { mutableStateOf(LastPlace.read(context)?.tab ?: TopTab.Home) }
     val homeList = rememberLazyListState()
     val scrolled by remember { derivedStateOf { homeList.firstVisibleItemIndex > 0 } }
-    var detail by remember { mutableStateOf<MetaPreview?>(null) }
+    // All'avvio si riapre dove l'avevi lasciata; se eri nel player, sulla scheda del titolo con Riprendi
+    // a fuoco (senza ripartire da sola); se eri su un canale, nella TV.
+    val restored = remember { LastPlace.read(context) }
+    var detail by remember { mutableStateOf(restored?.detail) }
     var returnFocus by remember { mutableStateOf<FocusRequester?>(null) }
     var live by remember { mutableStateOf<Pair<List<LiveChannel>, Int>?>(null) }
-    val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null && live == null
+    var catchup by remember { mutableStateOf<String?>(null) }
+    var playing by remember { mutableStateOf<PlayTarget?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(tab, detail, playing, live) {
+        LastPlace.write(context, if (live != null) TopTab.Live else tab, playing?.let { p -> detail?.copy(resumeMs = p.resumeMs, season = p.request.season, episode = p.request.episode) } ?: detail)
+    }
+    val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null && live == null && playing == null
     val homeTabFocus = remember { FocusRequester() }
     // Una richiesta di fuoco per scheda: se il fuoco rientra nella barra (anche perché è sparito il
     // controllo che lo aveva), va sulla scheda aperta, non su Home, così la pagina non cambia da sola.
@@ -119,13 +134,18 @@ fun RonTvRoot() {
                         listState = homeList,
                         entry = homeEntry,
                         onOpen = { meta, from -> returnFocus = from; detail = meta },
+                        onMatch = { m -> scope.launch { catchup = null; live = LiveLookup.forMatch(context, m) ?: run { tab = TopTab.Live; null } } },
                     )
                     else -> Box(Modifier.fillMaxSize().padding(top = TabBarSpace)) {
                         when (current) {
                             TopTab.Settings -> AccountScreen(entry = settingsEntry)
                             TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
                             TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
-                            TopTab.Live -> LiveScreen(entry = liveEntry, onPlay = { list, i -> live = list to i })
+                            TopTab.Live -> LiveScreen(
+                                entry = liveEntry,
+                                onPlay = { list, i -> catchup = null; live = list to i },
+                                onCatchup = { list, i, url -> catchup = url; live = list to i },
+                            )
                             else -> SearchScreen(
                                 entry = searchEntry,
                                 onOpen = { meta, from -> returnFocus = from; detail = meta },
@@ -136,9 +156,20 @@ fun RonTvRoot() {
                 }
             }
         }
-        live?.let { (list, i) -> LivePlayer(channels = list, startIndex = i, onClose = { live = null }) }
+        live?.let { (list, i) -> LivePlayer(channels = list, startIndex = i, catchupUrl = catchup, onClose = { live = null; catchup = null }) }
         detail?.let { meta ->
-            DetailScreen(preview = meta, onBack = { detail = null })
+            DetailScreen(preview = meta, onBack = { detail = null }, onPlay = { playing = it })
+        }
+        playing?.let { t ->
+            // key: ogni episodio è un player nuovo (il prossimo episodio sostituisce il precedente).
+            androidx.compose.runtime.key(t.request) {
+                PlayerScreen(
+                    target = t,
+                    onClose = { pos -> playing = null; detail = detail?.copy(resumeMs = pos, season = t.request.season, episode = t.request.episode) },
+                    onNext = { playing = it },
+                    onPosition = { pos -> LastPlace.write(context, tab, detail?.copy(resumeMs = pos, season = t.request.season, episode = t.request.episode)) },
+                )
+            }
         }
         // Chiusa la scheda, il fuoco torna sulla copertina da cui l'avevi aperta.
         LaunchedEffect(detail) {
@@ -285,5 +316,23 @@ private fun TabItem(tab: TopTab, onPlatter: Boolean, dark: Boolean, onFocused: (
             )
             if (!tab.iconOnly) Text(text = tab.label, style = TvType.Tab.copy(color = color))
         }
+    }
+}
+
+/** Il posto da riaprire, salvato nelle preferenze. */
+data class Place(val tab: TopTab, val detail: MetaPreview?)
+
+object LastPlace {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    fun read(context: android.content.Context): Place? = runCatching {
+        val raw = context.graph.lastPlace ?: return null
+        val tab = TopTab.valueOf(raw.substringBefore('|'))
+        val d = raw.substringAfter('|', "").ifBlank { null }?.let { json.decodeFromString(MetaPreview.serializer(), it) }
+        Place(tab, d)
+    }.getOrNull()
+
+    fun write(context: android.content.Context, tab: TopTab, detail: MetaPreview?) {
+        context.graph.lastPlace = tab.name + "|" + (detail?.let { json.encodeToString(MetaPreview.serializer(), it) } ?: "")
     }
 }

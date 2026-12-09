@@ -40,7 +40,7 @@ data class LiveChannel(
     val catchupDays: Int,
 )
 
-data class EpgEntry(val title: String, val startMs: Long, val endMs: Long, val description: String?)
+data class EpgEntry(val title: String, val startMs: Long, val endMs: Long, val description: String?, val hasArchive: Boolean = false)
 
 /** Le API Xtream (player_api.php) per la TV in diretta. Film e serie del provider non qui: sono fonti del Play. */
 class XtreamClient(
@@ -85,6 +85,64 @@ class XtreamClient(
                 EpgEntry(decode64(e.title).ifBlank { return@mapNotNull null }, start * 1000, end * 1000, decode64(e.description).ifBlank { null })
             }
 
+    /** I film del provider (solo per usarli come fonte al Play). */
+    suspend fun vodStreams(): List<VodItem> =
+        json.decodeFromString<List<VodDto>>(api("get_vod_streams"))
+            .mapNotNull { d ->
+                val id = d.streamId.text().toLongOrNull() ?: return@mapNotNull null
+                VodItem(id, d.name.orEmpty().trim(), d.containerExtension?.ifBlank { null } ?: "mp4", d.year.text().toIntOrNull(), d.tmdb.text().ifBlank { null })
+            }
+
+    /** Le serie del provider (solo come fonte al Play). */
+    suspend fun series(): List<SeriesItem> =
+        json.decodeFromString<List<SeriesDto>>(api("get_series"))
+            .mapNotNull { d ->
+                val id = d.seriesId.text().toLongOrNull() ?: return@mapNotNull null
+                SeriesItem(id, d.name.orEmpty().trim(), d.year.text().toIntOrNull() ?: d.releaseDate?.take(4)?.toIntOrNull(), d.tmdb.text().ifBlank { null })
+            }
+
+    /** Gli episodi di una serie del provider. */
+    suspend fun seriesEpisodes(seriesId: Long): List<VodEpisode> {
+        val body = json.parseToJsonElement(api("get_series_info", "series_id" to seriesId.toString()))
+        val episodes = (body as? kotlinx.serialization.json.JsonObject)?.get("episodes") ?: return emptyList()
+        val lists: List<JsonElement> = when (episodes) {
+            is kotlinx.serialization.json.JsonObject -> episodes.values.toList()
+            is kotlinx.serialization.json.JsonArray -> episodes.toList()
+            else -> emptyList()
+        }
+        return lists.flatMap { (it as? kotlinx.serialization.json.JsonArray)?.toList().orEmpty() }
+            .mapNotNull { runCatching { json.decodeFromJsonElement(EpisodeDto.serializer(), it) }.getOrNull() }
+            .mapNotNull { e ->
+                VodEpisode(
+                    id = e.id.text().toLongOrNull() ?: return@mapNotNull null,
+                    season = e.season.text().toIntOrNull() ?: return@mapNotNull null,
+                    episode = e.episodeNum.text().toIntOrNull() ?: return@mapNotNull null,
+                    title = e.title.orEmpty(),
+                    extension = e.containerExtension?.ifBlank { null } ?: "mp4",
+                )
+            }
+    }
+
+    fun movieUrl(item: VodItem) = "${config.baseUrl}/movie/${config.username}/${config.password}/${item.streamId}.${item.extension}"
+    fun episodeUrl(ep: VodEpisode) = "${config.baseUrl}/series/${config.username}/${config.password}/${ep.id}.${ep.extension}"
+
+    /** La guida del giorno di un canale, passato compreso (per il catch-up). */
+    suspend fun dayEpg(streamId: Long): List<EpgEntry> =
+        json.decodeFromString<ShortEpgDto>(api("get_simple_data_table", "stream_id" to streamId.toString()))
+            .listings
+            .mapNotNull { e ->
+                val start = e.startTimestamp.text().toLongOrNull() ?: return@mapNotNull null
+                val end = e.stopTimestamp.text().toLongOrNull() ?: return@mapNotNull null
+                EpgEntry(decode64(e.title).ifBlank { return@mapNotNull null }, start * 1000, end * 1000, decode64(e.description).ifBlank { null }, e.hasArchive.text() == "1")
+            }
+            .sortedBy { it.startMs }
+
+    /** Il catch-up: un programma passato, dal suo inizio, per la sua durata. */
+    fun timeshiftUrl(streamId: Long, startMs: Long, durationMin: Int, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val start = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd:HH-mm").withZone(zone).format(java.time.Instant.ofEpochMilli(startMs))
+        return "${config.baseUrl}/timeshift/${config.username}/${config.password}/$durationMin/$start/$streamId.ts"
+    }
+
     /** L'indirizzo dello stream: HLS, che riprende meglio dopo un intoppo di rete. */
     fun liveUrl(streamId: Long, extension: String = "m3u8"): String =
         "${config.baseUrl}/live/${config.username}/${config.password}/$streamId.$extension"
@@ -105,6 +163,10 @@ class XtreamClient(
     private fun decode64(value: String?): String =
         value?.let { runCatching { String(Base64.getMimeDecoder().decode(it), Charsets.UTF_8) }.getOrDefault(it) }?.trim().orEmpty()
 }
+
+data class VodItem(val streamId: Long, val name: String, val extension: String, val year: Int?, val tmdb: String?)
+data class SeriesItem(val seriesId: Long, val name: String, val year: Int?, val tmdb: String?)
+data class VodEpisode(val id: Long, val season: Int, val episode: Int, val title: String, val extension: String)
 
 class XtreamException(val action: String, val statusCode: Int) : Exception("Xtream $action: HTTP $statusCode")
 
@@ -140,4 +202,32 @@ private data class EpgDto(
     val description: String? = null,
     @SerialName("start_timestamp") val startTimestamp: JsonElement? = null,
     @SerialName("stop_timestamp") val stopTimestamp: JsonElement? = null,
+    @SerialName("has_archive") val hasArchive: JsonElement? = null,
+)
+
+@Serializable
+private data class VodDto(
+    val name: String? = null,
+    @SerialName("stream_id") val streamId: JsonElement? = null,
+    @SerialName("container_extension") val containerExtension: String? = null,
+    val year: JsonElement? = null,
+    val tmdb: JsonElement? = null,
+)
+
+@Serializable
+private data class SeriesDto(
+    val name: String? = null,
+    @SerialName("series_id") val seriesId: JsonElement? = null,
+    val year: JsonElement? = null,
+    @SerialName("releaseDate") val releaseDate: String? = null,
+    val tmdb: JsonElement? = null,
+)
+
+@Serializable
+private data class EpisodeDto(
+    val id: JsonElement? = null,
+    val season: JsonElement? = null,
+    @SerialName("episode_num") val episodeNum: JsonElement? = null,
+    val title: String? = null,
+    @SerialName("container_extension") val containerExtension: String? = null,
 )

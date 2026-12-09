@@ -22,6 +22,7 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
     override fun serve(session: IHTTPSession): Response = try {
         when {
             session.method == Method.POST && session.uri == "/iptv" -> saveIptv(session)
+            session.method == Method.POST && session.uri == "/extra" -> saveExtra(session)
             session.method == Method.GET && (session.uri == "/" || session.uri == "/index.html") -> page(null)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Non trovato")
         }
@@ -44,6 +45,14 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
         return page("Salvato. La TV usa la nuova sorgente IPTV.")
     }
 
+    private fun saveExtra(session: IHTTPSession): Response {
+        session.parseBody(HashMap())
+        val p = session.parameters.mapValues { it.value.firstOrNull().orEmpty().trim() }
+        p["tmdb"]?.takeIf { it.isNotEmpty() }?.let { graph.saveTmdbKey(it) }
+        p["teams"]?.let { graph.saveTeams(it) }
+        return page("Salvato.")
+    }
+
     private fun page(message: String?): Response {
         val c = graph.iptv.value
         val html = """<!doctype html><html lang="it"><head><meta charset="utf-8">
@@ -64,6 +73,12 @@ ${message?.let { "<div class=\"msg\">${esc(it)}</div>" } ?: ""}
 <label for="url">Indirizzo del server</label><input id="url" name="url" inputmode="url" autocomplete="off" placeholder="http://server:porta" value="${esc(c?.url.orEmpty())}">
 <label for="username">Utente</label><input id="username" name="username" autocomplete="off" value="${esc(c?.username.orEmpty())}">
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="off" placeholder="${if (c != null) "invariata se vuota" else ""}">
+<button type="submit">Salva sulla TV</button>
+</form>
+<form method="post" action="/extra" style="margin-top:20px">
+<strong>Metadati e sport</strong>
+<label for="tmdb">Chiave TMDB (gratuita, per trame e titoli in italiano)</label><input id="tmdb" name="tmdb" autocomplete="off" placeholder="${if (graph.tmdbKey.value != null) "già impostata, lascia vuoto per tenerla" else "chiave API v3"}">
+<label for="teams">Squadre seguite (separate da virgola)</label><input id="teams" name="teams" autocomplete="off" value="${esc(graph.teams.value)}">
 <button type="submit">Salva sulla TV</button>
 </form></body></html>"""
         return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)

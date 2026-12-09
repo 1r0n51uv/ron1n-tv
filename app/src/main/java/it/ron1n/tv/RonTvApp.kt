@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import it.ron1n.tv.core.iptv.XtreamClient
 import it.ron1n.tv.core.iptv.XtreamConfig
@@ -66,7 +67,33 @@ class AppGraph(private val context: Context) {
     val qrLogin = QrLogin(client)
     val addonClient = AddonClient()
     val homeCatalogs = HomeCatalogs(addonClient)
-    val personalRows = it.ron1n.tv.core.account.PersonalRows(client, account, addonClient)
+    val personalRows by lazy { it.ron1n.tv.core.account.PersonalRows(client, account, addonClient, translate = { tmdb.italian(it) }) }
+    val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(addonClient, ::homeAddonUrls, { xtream })
+    val introDb = it.ron1n.tv.core.streams.IntroDbClient()
+    val sports = it.ron1n.tv.core.sport.SportsClient()
+
+    /** URL dei sottotitoli italiani dagli addon dell'account che li offrono. */
+    suspend fun subtitlesFor(req: it.ron1n.tv.core.streams.PlayRequest): List<String> = kotlinx.coroutines.coroutineScope {
+        homeAddonUrls().map { url ->
+            async {
+                runCatching {
+                    val m = addonClient.manifest(url)
+                    if (!m.serves("subtitles", req.streamType, req.streamId)) emptyList()
+                    else addonClient.subtitles(url, req.streamType, req.streamId)
+                        .filter { it.lang.lowercase() in setOf("ita", "it", "italian", "italiano") && it.url.startsWith("http") }
+                        .map { it.url }
+                }.getOrDefault(emptyList())
+            }
+        }.map { it.await() }.flatten().distinct()
+    }
+
+    /** Salva l'avanzamento sull'account (in silenzio se non c'è login o la rete manca). */
+    fun saveProgress(entry: it.ron1n.tv.core.nuvio.WatchProgressEntry) {
+        if (!config.isConfigured || account.session.value == null) return
+        scope.launch {
+            runCatching { account.withToken { client.pushWatchProgress(it, entry, installationId()) } }
+        }
+    }
 
     /**
      * Gli addon da cui prendere le righe della Home: quelli attivi dell'account, nell'ordine dell'app Nuvio;
@@ -130,6 +157,27 @@ class AppGraph(private val context: Context) {
         iptv.value = config
     }
 
+    /** Chiave TMDB gratuita, dalla pagina del telefono: metadati in italiano. */
+    val tmdbKey = kotlinx.coroutines.flow.MutableStateFlow(prefs.getString(KEY_TMDB, null))
+    fun saveTmdbKey(key: String?) {
+        prefs.edit().putString(KEY_TMDB, key?.trim()?.ifBlank { null }).apply()
+        tmdbKey.value = key?.trim()?.ifBlank { null }
+    }
+    val tmdb = it.ron1n.tv.core.tmdb.TmdbClient({ tmdbKey.value })
+
+    /** Squadre seguite per la fascia sport (nomi separati da virgola). */
+    val teams = kotlinx.coroutines.flow.MutableStateFlow(prefs.getString(KEY_TEAMS, null) ?: "Napoli")
+    fun saveTeams(value: String) {
+        val v = value.split(",").map { it.trim() }.filter { it.isNotBlank() }.joinToString(", ").ifBlank { "Napoli" }
+        prefs.edit().putString(KEY_TEAMS, v).apply()
+        teams.value = v
+    }
+
+    /** Dove eri: scheda, titolo aperto, punto del player. Per riaprire lì all'avvio. */
+    var lastPlace: String?
+        get() = prefs.getString(KEY_LAST_PLACE, null)
+        set(value) { prefs.edit().putString(KEY_LAST_PLACE, value).apply() }
+
     val configServer by lazy { it.ron1n.tv.server.ConfigServer(this) }
     val deviceIp: String? get() = it.ron1n.tv.server.deviceIpAddress()
 
@@ -141,6 +189,9 @@ class AppGraph(private val context: Context) {
     private companion object {
         const val KEY_INSTALLATION_ID = "installation_id"
         const val KEY_IPTV = "iptv_source"
+        const val KEY_TMDB = "tmdb_key"
+        const val KEY_TEAMS = "sport_teams"
+        const val KEY_LAST_PLACE = "last_place"
     }
 }
 

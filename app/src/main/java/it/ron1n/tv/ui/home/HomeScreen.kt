@@ -71,8 +71,21 @@ private val PosterHeight = 198.dp
  * locandine. Le righe vuote non si mostrano.
  */
 @Composable
-fun HomeScreen(listState: LazyListState, entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) -> Unit, onMatch: (it.ron1n.tv.core.sport.Match) -> Unit = {}, vm: HomeViewModel = viewModel()) {
-    val ui by vm.ui.collectAsStateWithLifecycle()
+fun HomeScreen(
+    listState: LazyListState,
+    entry: FocusRequester,
+    onOpen: (MetaPreview, FocusRequester) -> Unit,
+    onMatch: (it.ron1n.tv.core.sport.Match) -> Unit = {},
+    /** "movie" o "series": la scheda Film o Serie, con i soli cataloghi di quel tipo. */
+    only: String? = null,
+    vm: HomeViewModel = viewModel(),
+) {
+    val all by vm.ui.collectAsStateWithLifecycle()
+    val ui = if (only == null) all else all.copy(
+        catalogRows = all.catalogRows.drop(all.personalCount).filter { "|$only|" in it.key },
+        personalCount = 0,
+        matches = emptyList(),
+    )
 
     if (ui.catalogRows.isEmpty()) {
         if (ui.loading) {

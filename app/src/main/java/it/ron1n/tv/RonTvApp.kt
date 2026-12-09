@@ -56,13 +56,18 @@ class AppGraph(private val context: Context) {
     private val prefs = context.getSharedPreferences("ron1n_tv", Context.MODE_PRIVATE)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val config = NuvioConfig(
-        supabaseUrl = BuildConfig.NUVIO_SUPABASE_URL,
-        anonKey = BuildConfig.NUVIO_SUPABASE_ANON_KEY,
-        deviceLoginWebBaseUrl = BuildConfig.NUVIO_DEVICE_LOGIN_WEB_BASE_URL,
-        tvLoginWebBaseUrl = BuildConfig.NUVIO_TV_LOGIN_WEB_BASE_URL,
+    /** Server Nuvio (indirizzo e chiave pubblica): dalla pagina di configurazione, mai nell'APK. */
+    val nuvioConfig = kotlinx.coroutines.flow.MutableStateFlow(
+        NuvioConfig(supabaseUrl = prefs.getString(KEY_NUVIO_URL, "").orEmpty(), anonKey = prefs.getString(KEY_NUVIO_KEY, "").orEmpty()),
     )
-    val client = NuvioClient(config)
+    val config: NuvioConfig get() = nuvioConfig.value
+
+    fun saveNuvio(url: String, key: String) {
+        prefs.edit().putString(KEY_NUVIO_URL, url.trim()).putString(KEY_NUVIO_KEY, key.trim()).apply()
+        nuvioConfig.value = NuvioConfig(supabaseUrl = url.trim(), anonKey = key.trim())
+    }
+
+    val client = NuvioClient({ nuvioConfig.value })
     val account = NuvioAccount(client, PrefsSessionStore(prefs))
     val qrLogin = QrLogin(client)
     val addonClient = AddonClient()
@@ -189,6 +194,8 @@ class AppGraph(private val context: Context) {
     private companion object {
         const val KEY_INSTALLATION_ID = "installation_id"
         const val KEY_IPTV = "iptv_source"
+        const val KEY_NUVIO_URL = "nuvio_url"
+        const val KEY_NUVIO_KEY = "nuvio_key"
         const val KEY_TMDB = "tmdb_key"
         const val KEY_TEAMS = "sport_teams"
         const val KEY_LAST_PLACE = "last_place"

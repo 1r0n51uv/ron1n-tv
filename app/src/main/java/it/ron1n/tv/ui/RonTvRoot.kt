@@ -90,7 +90,11 @@ fun RonTvRoot() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tab by rememberSaveable { mutableStateOf(LastPlace.read(context)?.tab ?: TopTab.Home) }
     val homeList = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { homeList.firstVisibleItemIndex > 0 } }
+    val moviesList = rememberLazyListState()
+    val seriesList = rememberLazyListState()
+    val moviesEntry = remember { FocusRequester() }
+    val seriesEntry = remember { FocusRequester() }
+    val scrolled by remember { derivedStateOf { homeList.firstVisibleItemIndex > 0 || moviesList.firstVisibleItemIndex > 0 || seriesList.firstVisibleItemIndex > 0 } }
     // All'avvio si riapre dove l'avevi lasciata; se eri nel player, sulla scheda del titolo con Riprendi
     // a fuoco (senza ripartire da sola); se eri su un canale, nella TV.
     val restored = remember { LastPlace.read(context) }
@@ -103,7 +107,7 @@ fun RonTvRoot() {
     LaunchedEffect(tab, detail, playing, live) {
         LastPlace.write(context, if (live != null) TopTab.Live else tab, playing?.let { p -> detail?.copy(resumeMs = p.resumeMs, season = p.request.season, episode = p.request.episode) } ?: detail)
     }
-    val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null && live == null && playing == null
+    val tabsVisible = !(tab in setOf(TopTab.Home, TopTab.Movies, TopTab.Series) && scrolled) && detail == null && live == null && playing == null
     val homeTabFocus = remember { FocusRequester() }
     // Una richiesta di fuoco per scheda: se il fuoco rientra nella barra (anche perché è sparito il
     // controllo che lo aveva), va sulla scheda aperta, non su Home, così la pagina non cambia da sola.
@@ -136,11 +140,16 @@ fun RonTvRoot() {
                         onOpen = { meta, from -> returnFocus = from; detail = meta },
                         onMatch = { m -> scope.launch { catchup = null; live = LiveLookup.forMatch(context, m) ?: run { tab = TopTab.Live; null } } },
                     )
+                    TopTab.Movies, TopTab.Series -> HomeScreen(
+                        listState = if (current == TopTab.Movies) moviesList else seriesList,
+                        entry = if (current == TopTab.Movies) moviesEntry else seriesEntry,
+                        onOpen = { meta, from -> returnFocus = from; detail = meta },
+                        only = if (current == TopTab.Movies) "movie" else "series",
+                    )
                     else -> Box(Modifier.fillMaxSize().padding(top = TabBarSpace)) {
                         when (current) {
                             TopTab.Settings -> AccountScreen(entry = settingsEntry)
-                            TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
-                            TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
+                            TopTab.Movies, TopTab.Series -> Unit
                             TopTab.Live -> LiveScreen(
                                 entry = liveEntry,
                                 onPlay = { list, i -> catchup = null; live = list to i },
@@ -203,6 +212,8 @@ fun RonTvRoot() {
                     TopTab.Home -> homeEntry
                     TopTab.Settings -> settingsEntry
                     TopTab.Live -> liveEntry
+                    TopTab.Movies -> moviesEntry
+                    TopTab.Series -> seriesEntry
                     TopTab.Search -> searchEntry
                     else -> FocusRequester.Cancel
                 },

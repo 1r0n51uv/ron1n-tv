@@ -46,7 +46,7 @@ class XtreamTest {
         assertEquals("Tg1", epg.title)
         assertEquals(1_000_000L, epg.startMs)
         assertEquals("Notizie", epg.description)
-        assertEquals(config.baseUrl + "/live/utente/segreta/101.m3u8", client.liveUrl(101))
+        assertEquals(config.baseUrl + "/live/utente/segreta/101.ts", client.liveUrl(101))
         assertFalse(config.toString().contains("segreta"))
     }
 }

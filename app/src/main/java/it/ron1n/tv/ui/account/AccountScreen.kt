@@ -58,8 +58,7 @@ fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
                 Text("Account Nuvio", style = TvType.Title)
                 when {
                     !ui.configured -> Text(
-                        "Questa build non ha l'indirizzo di Nuvio. Sul mini PC aggiungi NUVIO_SUPABASE_URL e " +
-                            "NUVIO_SUPABASE_ANON_KEY in local.properties e ricompila.",
+                        "La TV non ha ancora l'indirizzo del server Nuvio: arriva dal mini PC tramite la pagina di configurazione.",
                         style = TvType.Body.copy(color = TvColors.TextSecondary),
                     )
                     ui.session != null -> SignedIn(

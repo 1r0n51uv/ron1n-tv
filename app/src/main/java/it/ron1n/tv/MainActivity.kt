@@ -8,12 +8,20 @@ import it.ron1n.tv.ui.RonTvRoot
 import it.ron1n.tv.ui.theme.DpadSignal
 import it.ron1n.tv.ui.theme.RonTvTheme
 
+private const val UI_SCALE = 0.82f
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            RonTvTheme {
-                RonTvRoot()
+            // Tutto un po' più piccolo, alla scala di Nuvio sulla stessa TV.
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * UI_SCALE, d.fontScale),
+            ) {
+                RonTvTheme {
+                    RonTvRoot()
+                }
             }
         }
         // Lo sfondo lo disegna Compose: lo sfondo della finestra sarebbe una passata a tutto schermo in più.

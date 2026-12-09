@@ -18,10 +18,15 @@ import java.util.concurrent.TimeUnit
  * Logica presa da ron1n-nuvio: core/auth/AuthManager.kt e DeviceSessionRegistration.kt.
  */
 class NuvioClient(
-    private val config: NuvioConfig,
+    /** Letta a ogni chiamata: sulla TV arriva dalla pagina di configurazione, non è nell'APK. */
+    private val configProvider: () -> NuvioConfig,
     private val http: OkHttpClient = defaultHttpClient(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    constructor(config: NuvioConfig, http: OkHttpClient = defaultHttpClient(), io: CoroutineDispatcher = Dispatchers.IO) :
+        this({ config }, http, io)
+
+    private val config: NuvioConfig get() = configProvider()
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     /**

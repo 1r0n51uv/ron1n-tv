@@ -23,6 +23,7 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
         when {
             session.method == Method.POST && session.uri == "/iptv" -> saveIptv(session)
             session.method == Method.POST && session.uri == "/extra" -> saveExtra(session)
+            session.method == Method.POST && session.uri == "/nuvio" -> saveNuvio(session)
             session.method == Method.GET && (session.uri == "/" || session.uri == "/index.html") -> page(null)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Non trovato")
         }
@@ -43,6 +44,17 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
         if (!config.isValid) return page("Controlla indirizzo, utente e password.")
         graph.saveIptv(config)
         return page("Salvato. La TV usa la nuova sorgente IPTV.")
+    }
+
+    /** Indirizzo e chiave pubblica del server Nuvio (li manda il mini PC). Non tornano mai nella pagina. */
+    private fun saveNuvio(session: IHTTPSession): Response {
+        session.parseBody(HashMap())
+        val p = session.parameters.mapValues { it.value.firstOrNull().orEmpty().trim() }
+        val url = p["url"].orEmpty()
+        val key = p["key"].orEmpty()
+        if (!url.startsWith("https://") || key.length < 20) return page("Indirizzo o chiave Nuvio non validi.")
+        graph.saveNuvio(url, key)
+        return page("Salvato. Account Nuvio pronto.")
     }
 
     private fun saveExtra(session: IHTTPSession): Response {
@@ -66,7 +78,7 @@ input{width:100%;box-sizing:border-box;font-size:16px;padding:12px 14px;border-r
 button{margin-top:20px;width:100%;font-size:17px;font-weight:600;padding:14px;border:0;border-radius:14px;background:#fff;color:#000}
 .msg{max-width:520px;margin:0 0 16px;padding:12px 14px;border-radius:12px;background:#ffffff14}
 </style></head><body>
-<h1>ron1n tv</h1><p class="sub">Configurazione dal telefono</p>
+<h1>ron1n tv</h1><p class="sub">Configurazione dal telefono · Nuvio: ${if (graph.config.isConfigured) "configurato" else "da configurare dal mini PC"}</p>
 ${message?.let { "<div class=\"msg\">${esc(it)}</div>" } ?: ""}
 <form method="post" action="/iptv">
 <strong>Sorgente IPTV (Xtream)</strong>

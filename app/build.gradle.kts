@@ -6,7 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Le chiavi di Nuvio stanno solo in local.properties sul mini PC, mai in git.
+// Nessuna chiave entra nell'APK (le release sono pubbliche): Nuvio, IPTV e TMDB arrivano alla TV dalla
+// pagina di configurazione. local.properties resta solo sul mini PC.
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use(::load)
@@ -25,10 +26,6 @@ android {
         versionCode = 4
         versionName = "0.4.0"
 
-        buildConfigField("String", "NUVIO_SUPABASE_URL", local("NUVIO_SUPABASE_URL"))
-        buildConfigField("String", "NUVIO_SUPABASE_ANON_KEY", local("NUVIO_SUPABASE_ANON_KEY"))
-        buildConfigField("String", "NUVIO_DEVICE_LOGIN_WEB_BASE_URL", local("NUVIO_DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link"))
-        buildConfigField("String", "NUVIO_TV_LOGIN_WEB_BASE_URL", local("NUVIO_TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login"))
     }
 
     // Sempre la stessa chiave (il debug.keystore del mini PC, montato da tools/gradle.sh):

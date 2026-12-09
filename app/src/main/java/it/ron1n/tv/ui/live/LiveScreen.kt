@@ -97,7 +97,8 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
         }.onSuccess { cats ->
             val first = cats.firstOrNull()?.id
             _ui.value = LiveUi(loading = false, categories = cats, selected = first, channels = channelsOf(first))
-        }.onFailure {
+        }.onFailure { e ->
+            android.util.Log.w("ron1n-iptv", "canali non caricati: ${e.javaClass.simpleName}")
             _ui.value = LiveUi(loading = false, error = "Non riesco a raggiungere il provider IPTV.")
         }
     }

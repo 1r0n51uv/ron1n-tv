@@ -143,8 +143,8 @@ class XtreamClient(
         return "${config.baseUrl}/timeshift/${config.username}/${config.password}/$durationMin/$start/$streamId.ts"
     }
 
-    /** L'indirizzo dello stream: HLS, che riprende meglio dopo un intoppo di rete. */
-    fun liveUrl(streamId: Long, extension: String = "m3u8"): String =
+    /** L'indirizzo dello stream in MPEG-TS: il provider non serve HLS valido (niente #EXTM3U). */
+    fun liveUrl(streamId: Long, extension: String = "ts"): String =
         "${config.baseUrl}/live/${config.username}/${config.password}/$streamId.$extension"
 
     private suspend fun api(action: String, vararg extra: Pair<String, String>): String = withContext(io) {

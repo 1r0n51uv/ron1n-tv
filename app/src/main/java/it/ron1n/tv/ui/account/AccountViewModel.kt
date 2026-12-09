@@ -28,8 +28,8 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
     private val registered = MutableStateFlow<Boolean?>(null)
     private var qrJob: Job? = null
 
-    val ui: StateFlow<AccountUi> = combine(graph.account.session, qr, registered) { session, qrState, reg ->
-        AccountUi(configured = graph.config.isConfigured, session = session, qr = qrState, registered = reg)
+    val ui: StateFlow<AccountUi> = combine(graph.account.session, qr, registered, graph.nuvioConfig) { session, qrState, reg, cfg ->
+        AccountUi(configured = cfg.isConfigured, session = session, qr = qrState, registered = reg)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AccountUi(configured = graph.config.isConfigured))
 
     init {

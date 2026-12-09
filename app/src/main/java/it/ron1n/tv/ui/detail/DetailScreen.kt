@@ -55,6 +55,7 @@ import it.ron1n.tv.ui.home.ImdbBadge
 import it.ron1n.tv.ui.player.PlayTarget
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import it.ron1n.tv.graph
 import it.ron1n.tv.ui.home.ActivityIndicator
 import it.ron1n.tv.ui.theme.FocusCard
@@ -64,13 +65,32 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class DetailUi(val loading: Boolean = true, val meta: MetaDetail? = null)
+data class DetailUi(
+    val loading: Boolean = true,
+    val meta: MetaDetail? = null,
+    val tmdbId: String? = null,
+    /** Per ogni richiesta: null = sto cercando, altrimenti quante fonti ci sono. */
+    val sources: Map<PlayRequest, Int?> = emptyMap(),
+)
 
 class DetailViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = app.graph
     private val _ui = MutableStateFlow(DetailUi())
     val ui = _ui.asStateFlow()
     private var loadedFor: String? = null
+
+    private val searching = mutableSetOf<PlayRequest>()
+
+    /** Cerca le fonti in sottofondo (una volta per richiesta, poi dalla cache): Riproduci compare solo se ce ne sono. */
+    fun prefetch(req: PlayRequest) {
+        if (_ui.value.sources.containsKey(req) || !searching.add(req)) return
+        _ui.value = _ui.value.copy(sources = _ui.value.sources + (req to null))
+        viewModelScope.launch {
+            val n = runCatching { graph.sourcesFor(req).size }.getOrDefault(0)
+            _ui.value = _ui.value.copy(sources = _ui.value.sources + (req to n))
+            searching.remove(req)
+        }
+    }
 
     fun load(preview: MetaPreview) {
         val key = preview.type + ":" + preview.id
@@ -81,7 +101,9 @@ class DetailViewModel(app: Application) : AndroidViewModel(app) {
             val type = if (preview.type.lowercase() in setOf("series", "tv", "show")) "series" else "movie"
             val meta = runCatching { graph.addonClient.meta(CINEMETA_URL, type, preview.id) }.getOrNull()
                 ?.let { runCatching { graph.tmdb.italian(it) }.getOrDefault(it) }
-            _ui.value = DetailUi(loading = false, meta = meta)
+            // L'id TMDB serve ai plugin: da Cinemeta, o da TMDB se Cinemeta non ce l'ha.
+            val tmdbId = meta?.tmdbId?.toString() ?: graph.tmdb.findId(preview.id, type == "series")?.toString()
+            _ui.value = DetailUi(loading = false, meta = meta, tmdbId = tmdbId)
         }
     }
 }
@@ -109,7 +131,7 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
     fun target(ep: MetaVideo?, resume: Long, choose: Boolean = false): PlayTarget {
         val next = if (ep == null) emptyList() else episodes.dropWhile { it !== ep }.drop(1).take(20)
         return PlayTarget(
-            request = PlayRequest(type = if (isSeries) "series" else "movie", id = preview.id, name = title, year = year, season = ep?.season, episode = ep?.episode, tmdbId = meta?.tmdbId?.toString()),
+            request = PlayRequest(type = if (isSeries) "series" else "movie", id = preview.id, name = title, year = year, season = ep?.season, episode = ep?.episode, tmdbId = ui.tmdbId),
             title = title,
             subtitle = ep?.let { "S${it.season} E${it.episode}" + (it.name ?: it.title)?.let { n -> " · $n" }.orEmpty() },
             resumeMs = resume,
@@ -166,10 +188,19 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
                     } else {
                         Text(title, style = TvType.LargeTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PillButton(resumeLabel, Modifier.focusRequester(primary)) { onPlay(playTarget) }
-                        RoundButton("☰", "Fonti") { onPlay(playTarget.copy(chooseSource = true)) }
-                        if (preview.resumeMs != null) RoundButton("↺", "Dall'inizio") { onPlay(playTarget.copy(resumeMs = 0)) }
+                    // Riproduci c'è solo se c'è almeno una fonte: si cercano all'apertura della scheda.
+                    val found = if (ui.loading) null else ui.sources[playTarget.request]
+                    when {
+                        found == null -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ActivityIndicator(22.dp)
+                            Text("Cerco le fonti…", style = TvType.Body.copy(color = TvColors.TextSecondary))
+                        }
+                        found == 0 -> Text("Nessuna fonte disponibile", style = TvType.Body.copy(color = TvColors.TextSecondary))
+                        else -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PillButton(resumeLabel, Modifier.focusRequester(primary)) { onPlay(playTarget) }
+                            RoundButton("☰", "Fonti") { onPlay(playTarget.copy(chooseSource = true)) }
+                            if (preview.resumeMs != null) RoundButton("↺", "Dall'inizio") { onPlay(playTarget.copy(resumeMs = 0)) }
+                        }
                     }
                     nextAiring(meta)?.let { InfoChip(it) }
                     val people = when {
@@ -192,7 +223,15 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
                 }
             }
             if (episodes.isNotEmpty()) {
-                item { Episodes(meta!!, preview, onPlayEpisode = { ep -> onPlay(target(ep, if (ep === resumeEp) preview.resumeMs ?: 0 else 0)) }) }
+                item {
+                    Episodes(
+                        meta!!,
+                        preview,
+                        sources = { ep -> ui.sources[target(ep, 0).request] },
+                        onFocusEpisode = { ep -> vm.prefetch(target(ep, 0).request) },
+                        onPlayEpisode = { ep -> onPlay(target(ep, if (ep === resumeEp) preview.resumeMs ?: 0 else 0)) },
+                    )
+                }
             }
             val cast = meta?.appExtras?.cast.orEmpty().ifEmpty { meta?.cast.orEmpty().map { CastMember(it) } }
             if (cast.isNotEmpty()) {
@@ -207,7 +246,9 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { primary.requestFocus() } }
+    LaunchedEffect(ui.loading, playTarget.request) { if (!ui.loading) vm.prefetch(playTarget.request) }
+    // Il fuoco va su Riproduci appena compare.
+    LaunchedEffect(ui.sources[playTarget.request]) { if ((ui.sources[playTarget.request] ?: 0) > 0) runCatching { primary.requestFocus() } }
 }
 
 private fun nextAiring(meta: MetaDetail?): String? {
@@ -276,7 +317,13 @@ private fun CastFace(member: CastMember) {
 /** Stagioni come pillole, episodi in card larghe con immagine, numero, titolo, trama, durata e data. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun Episodes(meta: MetaDetail, preview: MetaPreview, onPlayEpisode: (MetaVideo) -> Unit) {
+private fun Episodes(
+    meta: MetaDetail,
+    preview: MetaPreview,
+    sources: (MetaVideo) -> Int?,
+    onFocusEpisode: (MetaVideo) -> Unit,
+    onPlayEpisode: (MetaVideo) -> Unit,
+) {
     val seasons = meta.seasons.filter { it > 0 }
     var season by remember(meta.id) { mutableStateOf(preview.season?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1) }
     val openSeason = remember { FocusRequester() }
@@ -303,18 +350,33 @@ private fun Episodes(meta: MetaDetail, preview: MetaPreview, onPlayEpisode: (Met
         LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             items(episodes, key = { it.id.ifBlank { "${it.season}:${it.episode}" } }) { ep ->
                 val current = ep.season == preview.season && ep.episode == preview.episode
-                EpisodeCard(ep, if (current) preview.progress else null, fallbackArt = meta.background) { onPlayEpisode(ep) }
+                EpisodeCard(
+                    ep,
+                    if (current) preview.progress else null,
+                    fallbackArt = meta.background,
+                    sources = sources(ep),
+                    onFocus = { onFocusEpisode(ep) },
+                ) { onPlayEpisode(ep) }
             }
         }
     }
 }
 
 @Composable
-private fun EpisodeCard(ep: MetaVideo, progress: Float?, fallbackArt: String?, onClick: () -> Unit) {
+private fun EpisodeCard(ep: MetaVideo, progress: Float?, fallbackArt: String?, sources: Int?, onFocus: () -> Unit, onClick: () -> Unit) {
     val context = LocalContext.current
+    var isFocused by remember { mutableStateOf(false) }
+    // Le fonti dell'episodio si cercano quando ti fermi un attimo su di lui, non per tutti.
+    LaunchedEffect(isFocused) { if (isFocused) { kotlinx.coroutines.delay(400); onFocus() } }
     // Senza fotogramma dell'episodio si usa l'immagine della serie: nessuna card vuota.
     val art = ep.thumbnail?.takeIf { it.isNotBlank() } ?: fallbackArt
-    FocusCard(Modifier.size(320.dp, 206.dp), corner = 16.dp, glassFill = art == null, onClick = onClick) {
+    FocusCard(
+        Modifier.size(320.dp, 206.dp).onFocusChanged { isFocused = it.isFocused },
+        corner = 16.dp,
+        glassFill = art == null,
+        // Senza fonti l'episodio non parte.
+        onClick = { if ((sources ?: 1) > 0) onClick() },
+    ) {
         if (art != null) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(art).size(640, 412).build(),
@@ -325,8 +387,14 @@ private fun EpisodeCard(ep: MetaVideo, progress: Float?, fallbackArt: String?, o
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.2f to Color(0x33000000), 1f to Color(0xE6000000))))
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Box(Modifier.background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text("EPISODIO ${ep.episode ?: ""}", style = TvType.Caption.copy(color = TvColors.Text))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.background(Color(0x66000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                    Text("EPISODIO ${ep.episode ?: ""}", style = TvType.Caption.copy(color = TvColors.Text))
+                }
+                when {
+                    isFocused && sources == null -> Text("cerco le fonti…", style = TvType.Caption)
+                    sources == 0 -> Text("nessuna fonte", style = TvType.Caption)
+                }
             }
             Text(ep.name ?: ep.title ?: "Episodio", style = TvType.Tab, maxLines = 1, overflow = TextOverflow.Ellipsis)
             (ep.overview ?: ep.description)?.let { Text(it, style = TvType.Caption.copy(color = TvColors.Text), maxLines = 2, overflow = TextOverflow.Ellipsis) }

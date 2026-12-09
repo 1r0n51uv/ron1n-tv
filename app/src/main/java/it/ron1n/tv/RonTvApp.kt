@@ -90,13 +90,37 @@ class AppGraph(private val context: Context) {
     }
     val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(
         addonClient, ::homeAddonUrls, { xtream },
+        vodIndexFile = context.filesDir.resolve("vod-index.tsv"),
         log = { android.util.Log.i("ron1n-fonti", it) },
         extraSources = { req -> if (account.session.value != null) pluginSources.find(req) else emptyList() },
     )
     val introDb = it.ron1n.tv.core.streams.IntroDbClient()
+
+    /** Fonti già cercate (15 minuti): la scheda le cerca all'apertura e il player le riusa. */
+    private val sourceCache = java.util.concurrent.ConcurrentHashMap<it.ron1n.tv.core.streams.PlayRequest, Pair<Long, List<it.ron1n.tv.core.streams.Source>>>()
+
+    suspend fun sourcesFor(req: it.ron1n.tv.core.streams.PlayRequest, fresh: Boolean = false): List<it.ron1n.tv.core.streams.Source> {
+        val now = System.currentTimeMillis()
+        if (!fresh) sourceCache[req]?.takeIf { now - it.first < 15 * 60_000 }?.let { return it.second }
+        val found = sourceFinder.find(req)
+        sourceCache[req] = now to found
+        return found
+    }
     val sports = it.ron1n.tv.core.sport.SportsClient()
     val updates = it.ron1n.tv.core.update.UpdateChecker()
     val availableUpdate = kotlinx.coroutines.flow.MutableStateFlow<it.ron1n.tv.core.update.Release?>(null)
+
+    /** Indice del catalogo film del provider: si ricostruisce in sottofondo una volta al giorno. */
+    fun refreshVodIndex() {
+        val client = xtream ?: return
+        val file = context.filesDir.resolve("vod-index.tsv")
+        if (file.exists() && System.currentTimeMillis() - file.lastModified() < 24 * 3_600_000) return
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { it.ron1n.tv.core.streams.VodIndex.build(client, file) }
+                .onSuccess { android.util.Log.i("ron1n-fonti", "indice film IPTV pronto") }
+                .onFailure { android.util.Log.w("ron1n-fonti", "indice film IPTV non costruito: ${it.javaClass.simpleName}") }
+        }
+    }
 
     fun checkUpdates() {
         scope.launch { availableUpdate.value = runCatching { updates.newerThan(BuildConfig.VERSION_NAME) }.getOrNull() }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -86,12 +87,27 @@ class XtreamClient(
             }
 
     /** I film del provider (solo per usarli come fonte al Play). */
-    suspend fun vodStreams(): List<VodItem> =
-        json.decodeFromString<List<VodDto>>(api("get_vod_streams"))
-            .mapNotNull { d ->
-                val id = d.streamId.text().toLongOrNull() ?: return@mapNotNull null
-                VodItem(id, d.name.orEmpty().trim(), d.containerExtension?.ifBlank { null } ?: "mp4", d.year.text().toIntOrNull(), d.tmdb.text().ifBlank { null })
-            }
+    suspend fun vodStreams(): List<VodItem> = vodMatching { true }
+
+    /**
+     * I film del provider che passano il filtro, letti a pezzi dalla rete: il catalogo può avere 90.000
+     * titoli (36 MB) e tenerlo tutto in memoria sulla TV (2 GB) non va.
+     */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    suspend fun vodMatching(keep: (VodItem) -> Boolean): List<VodItem> = withContext(io) {
+        val url = apiUrl("get_vod_streams")
+        http.newCall(Request.Builder().url(url).header("User-Agent", "ron1n-tv").build()).execute().use { r ->
+            if (!r.isSuccessful) throw XtreamException("get_vod_streams", r.code)
+            val stream = r.body?.byteStream() ?: return@use emptyList()
+            json.decodeToSequence(stream, VodDto.serializer(), kotlinx.serialization.json.DecodeSequenceMode.ARRAY_WRAPPED)
+                .mapNotNull { d ->
+                    val id = d.streamId.text().toLongOrNull() ?: return@mapNotNull null
+                    VodItem(id, d.name.orEmpty().trim(), d.containerExtension?.ifBlank { null } ?: "mp4", d.year.text().toIntOrNull(), d.tmdb.text().ifBlank { null })
+                }
+                .filter(keep)
+                .toList()
+        }
+    }
 
     /** Le serie del provider (solo come fonte al Play). */
     suspend fun series(): List<SeriesItem> =
@@ -147,13 +163,16 @@ class XtreamClient(
     fun liveUrl(streamId: Long, extension: String = "ts"): String =
         "${config.baseUrl}/live/${config.username}/${config.password}/$streamId.$extension"
 
-    private suspend fun api(action: String, vararg extra: Pair<String, String>): String = withContext(io) {
-        val url = "${config.baseUrl}/player_api.php".toHttpUrl().newBuilder()
+    private fun apiUrl(action: String, vararg extra: Pair<String, String>) =
+        "${config.baseUrl}/player_api.php".toHttpUrl().newBuilder()
             .addQueryParameter("username", config.username)
             .addQueryParameter("password", config.password)
             .addQueryParameter("action", action)
             .apply { extra.forEach { (k, v) -> addQueryParameter(k, v) } }
             .build()
+
+    private suspend fun api(action: String, vararg extra: Pair<String, String>): String = withContext(io) {
+        val url = apiUrl(action, *extra)
         http.newCall(Request.Builder().url(url).header("User-Agent", "ron1n-tv").build()).execute().use { r ->
             if (!r.isSuccessful) throw XtreamException(action, r.code)
             r.body?.string().orEmpty()

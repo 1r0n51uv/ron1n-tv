@@ -42,6 +42,8 @@ class SourceFinder(
     private val addonUrls: suspend () -> List<String>,
     private val xtream: () -> XtreamClient?,
     private val addonTimeoutMs: Long = 12_000,
+    /** Indice dei film del provider su disco (titolo normalizzato → id), se c'è: evita di rileggere 36 MB. */
+    private val vodIndexFile: java.io.File? = null,
     /** Altre fonti (i plugin di Nuvio, che vivono nell'app). */
     private val extraSources: suspend (PlayRequest) -> List<Source> = { emptyList() },
     /** Diario senza indirizzi né credenziali: solo nomi e conteggi. */
@@ -49,7 +51,7 @@ class SourceFinder(
 ) {
     private val manifests = mutableMapOf<String, AddonManifest?>()
     private val manifestLock = Mutex()
-    private var vod: List<VodItem>? = null
+    private val vodCache = java.util.concurrent.ConcurrentHashMap<String, List<VodItem>>()
     private var series: List<SeriesItem>? = null
     private val vodLock = Mutex()
 
@@ -90,8 +92,15 @@ class SourceFinder(
         val wanted = normalizeTitle(req.name)
         if (wanted.isBlank()) return emptyList()
         return if (!req.isEpisode) {
-            val items = vodLock.withLock { vod ?: client.vodStreams().also { vod = it } }
-            items.filter { titleMatches(it.name, wanted, it.year, req.year) }.take(3).also { log("IPTV film: ${items.size} in catalogo, ${it.size} abbinati a \"$wanted\"") }.map { item ->
+            // Il catalogo film non si tiene in memoria: c'è un indice su disco (costruito in sottofondo); senza,
+            // si legge a pezzi tenendo solo i titoli giusti, con un filtro veloce prima della normalizzazione.
+            val items = vodCache[wanted]
+                ?: vodIndexFile?.takeIf { it.exists() }?.let { VodIndex.search(it, wanted, req.year) }
+                ?: run {
+                    val key = wanted.split(' ').maxByOrNull { it.length }.orEmpty()
+                    client.vodMatching { it.name.contains(key, ignoreCase = true) && titleMatches(it.name, wanted, it.year, req.year) }
+                }.also { vodCache[wanted] = it }
+            items.take(3).also { log("IPTV film: ${it.size} abbinati a \"$wanted\"") }.map { item ->
                 Source(client.movieUrl(item), "IPTV", "On Demand", item.name, StreamFactsParser.parse(item.name + " ita"))
             }
         } else {
@@ -107,7 +116,8 @@ class SourceFinder(
         block()
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
+        log("errore: ${e.javaClass.simpleName}")
         null
     }
 }
@@ -128,4 +138,37 @@ fun titleMatches(candidate: String, wanted: String, candidateYear: Int?, wantedY
     if (normalizeTitle(candidate) != wanted) return false
     val year = candidateYear ?: YEAR.findAll(candidate).lastOrNull()?.value?.toIntOrNull()
     return wantedYear == null || year == null || kotlin.math.abs(year - wantedYear) <= 1
+}
+
+/**
+ * Indice compatto del catalogo film del provider: una riga per film, "titolo normalizzato\tanno\tid\testensione\tnome".
+ * Si costruisce una volta (in sottofondo, il catalogo è grande) e poi la ricerca è una lettura veloce del file.
+ */
+object VodIndex {
+    suspend fun build(client: XtreamClient, file: java.io.File) {
+        val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+        tmp.bufferedWriter().use { out ->
+            client.vodMatching { item ->
+                val n = normalizeTitle(item.name)
+                val y = item.year ?: YEAR.findAll(item.name).lastOrNull()?.value?.toIntOrNull()
+                out.write("$n\t${y ?: ""}\t${item.streamId}\t${item.extension}\t${item.name.replace('\t', ' ').replace('\n', ' ')}\n")
+                false
+            }
+        }
+        tmp.renameTo(file)
+    }
+
+    fun search(file: java.io.File, wanted: String, wantedYear: Int?): List<VodItem> =
+        file.bufferedReader().useLines { lines ->
+            lines.filter { it.startsWith(wanted + "\t") }
+                .mapNotNull { line ->
+                    val p = line.split('\t')
+                    if (p.size < 5 || p[0] != wanted) return@mapNotNull null
+                    val year = p[1].toIntOrNull()
+                    if (wantedYear != null && year != null && kotlin.math.abs(year - wantedYear) > 1) return@mapNotNull null
+                    VodItem(p[2].toLongOrNull() ?: return@mapNotNull null, p[4], p[3], year, null)
+                }
+                .take(5)
+                .toList()
+        }
 }

@@ -112,7 +112,7 @@ class PlayViewModel(app: Application) : AndroidViewModel(app) {
         _ui.value = PlayUi()
         val req = target.request
         viewModelScope.launch {
-            val sources = runCatching { graph.sourceFinder.find(req) }.getOrDefault(emptyList())
+            val sources = runCatching { graph.sourcesFor(req) }.getOrDefault(emptyList())
             _ui.value = _ui.value.copy(
                 finding = false,
                 sources = sources,

@@ -36,6 +36,15 @@ class TmdbClient(
         return result
     }
 
+    /** L'id TMDB di un titolo IMDb (per i plugin), quando l'addon non lo dà. */
+    suspend fun findId(imdbId: String, series: Boolean): Long? {
+        if (!enabled || !imdbId.startsWith("tt")) return null
+        return runCatching {
+            val found = get<FindDto>("/find/$imdbId", "external_source" to "imdb_id")
+            (if (series) found.tvResults else found.movieResults).firstOrNull()?.id
+        }.getOrNull()
+    }
+
     private suspend fun translate(meta: MetaDetail): MetaDetail? = coroutineScope {
         val found = get<FindDto>("/find/${meta.id}", "external_source" to "imdb_id")
         val isTv = meta.type == "series"

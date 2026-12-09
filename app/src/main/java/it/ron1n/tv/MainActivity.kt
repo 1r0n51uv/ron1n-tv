@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         graph.registerInForeground()
         graph.configServer.startSafely()
         graph.checkUpdates()
+        graph.refreshVodIndex()
     }
 
     override fun onPause() {

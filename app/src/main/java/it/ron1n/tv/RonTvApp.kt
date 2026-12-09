@@ -106,10 +106,13 @@ class AppGraph(private val context: Context) {
 
     suspend fun sourcesFor(req: it.ron1n.tv.core.streams.PlayRequest, fresh: Boolean = false): List<it.ron1n.tv.core.streams.Source> {
         val now = System.currentTimeMillis()
-        if (!fresh) sourceCache[req]?.takeIf { now - it.first < 15 * 60_000 }?.let { return it.second }
+        // Con lo streaming P2P spento le fonti torrent non si mostrano (si attiva in Impostazioni → Streaming P2P).
+        fun visible(list: List<it.ron1n.tv.core.streams.Source>) =
+            if (torrentSettings.settings.value.p2pEnabled) list else list.filterNot { it.isTorrent }
+        if (!fresh) sourceCache[req]?.takeIf { now - it.first < 15 * 60_000 }?.let { return visible(it.second) }
         val found = sourceFinder.find(req)
         sourceCache[req] = now to found
-        return found
+        return visible(found)
     }
     val sports = it.ron1n.tv.core.sport.SportsClient()
     val updates = it.ron1n.tv.core.update.UpdateChecker()

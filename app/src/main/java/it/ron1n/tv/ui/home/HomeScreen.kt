@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
+import it.ron1n.tv.ui.theme.RetryImage
 import coil3.request.ImageRequest
 import it.ron1n.tv.core.addons.CatalogRow
 import it.ron1n.tv.core.addons.MetaPreview
@@ -148,7 +148,7 @@ private fun HeroBackdrop(meta: MetaPreview) {
     // Come Nuvio: l'immagine del titolo sta dietro tutta la pagina e sfuma nel nero a sinistra e in basso.
     Box(Modifier.fillMaxSize()) {
         Crossfade(art, animationSpec = tween(350), label = "hero") { url ->
-            AsyncImage(
+            RetryImage(
                 model = ImageRequest.Builder(context).data(url).size(960, 540).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -166,7 +166,7 @@ internal fun HeroText(meta: MetaPreview, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(modifier.width(620.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
         if (!meta.logo.isNullOrBlank()) {
-            AsyncImage(
+            RetryImage(
                 model = ImageRequest.Builder(context).data(meta.logo).size(640, 200).build(),
                 contentDescription = meta.name,
                 contentScale = ContentScale.Fit,
@@ -248,7 +248,7 @@ private fun WideCard(meta: MetaPreview, modifier: Modifier, onOpen: (MetaPreview
         onClick = { onOpen(meta, self) },
     ) {
         (meta.background ?: meta.poster)?.let { art ->
-            AsyncImage(
+            RetryImage(
                 model = ImageRequest.Builder(context).data(art).size(480, 270).build(),
                 contentDescription = meta.name,
                 contentScale = ContentScale.Crop,
@@ -284,7 +284,7 @@ private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier, onOpen:
             // Il titolo sta sotto l'immagine: se la locandina non arriva, la card non resta vuota.
             Text(meta.name, style = TvType.Body.copy(textAlign = TextAlign.Center), modifier = Modifier.padding(12.dp))
             if (!meta.poster.isNullOrBlank()) {
-                AsyncImage(
+                RetryImage(
                     model = ImageRequest.Builder(context).data(meta.poster).size(264, 396).build(),
                     contentDescription = meta.name,
                     contentScale = ContentScale.Crop,

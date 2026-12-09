@@ -44,7 +44,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
+import it.ron1n.tv.ui.theme.RetryImage
 import coil3.request.ImageRequest
 import it.ron1n.tv.core.addons.CINEMETA_URL
 import it.ron1n.tv.core.addons.MetaDetail
@@ -131,7 +131,9 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
     val resumeEp = episodes.firstOrNull { it.season == preview.season && it.episode == preview.episode }
 
     fun target(ep: MetaVideo?, resume: Long, choose: Boolean = false): PlayTarget {
-        val next = if (ep == null) emptyList() else episodes.dropWhile { it !== ep }.drop(1).take(20)
+        // Per numero di stagione ed episodio, non per oggetto: con "Riprendi" l'episodio può venire dal salvataggio.
+        val next = if (ep == null) emptyList()
+            else episodes.filter { (it.season ?: 0) > (ep.season ?: 0) || (it.season == ep.season && (it.episode ?: 0) > (ep.episode ?: 0)) }.take(20)
         return PlayTarget(
             request = PlayRequest(type = if (isSeries) "series" else "movie", id = preview.id, name = title, year = year, season = ep?.season, episode = ep?.episode, tmdbId = ui.tmdbId),
             title = title,
@@ -169,7 +171,7 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
     ) {
         val art = meta?.background ?: preview.background ?: meta?.poster ?: preview.poster
         if (art != null) {
-            AsyncImage(
+            RetryImage(
                 model = ImageRequest.Builder(context).data(art).size(960, 540).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -184,7 +186,7 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
                 Column(Modifier.width(600.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val logo = meta?.logo ?: preview.logo
                     if (!logo.isNullOrBlank()) {
-                        AsyncImage(
+                        RetryImage(
                             model = ImageRequest.Builder(context).data(logo).size(800, 260).build(),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
@@ -309,7 +311,7 @@ private fun CastFace(member: CastMember) {
             contentAlignment = Alignment.Center,
         ) {
             if (!member.photo.isNullOrBlank()) {
-                AsyncImage(
+                RetryImage(
                     model = ImageRequest.Builder(context).data(member.photo).size(200, 200).build(),
                     contentDescription = member.name,
                     contentScale = ContentScale.Crop,
@@ -395,7 +397,7 @@ private fun EpisodeCard(ep: MetaVideo, progress: Float?, fallbackArt: String?, s
         onClick = { if ((sources ?: 1) > 0) onClick() },
     ) {
         if (art != null) {
-            AsyncImage(
+            RetryImage(
                 model = ImageRequest.Builder(context).data(art).size(640, 412).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

@@ -220,6 +220,8 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
     var buffering by remember { mutableStateOf(true) }
     var showSources by remember { mutableStateOf(target.chooseSource) }
     var nextCountdown by remember { mutableStateOf<Int?>(null) }
+    // "Indietro per restare": una volta annullato, il prossimo episodio non riparte da solo per questo.
+    var nextDismissed by remember { mutableStateOf(false) }
     var resumeApplied by remember { mutableStateOf(false) }
     // Il caricamento col logo resta finché non si vede il primo fotogramma.
     var firstFrame by remember { mutableStateOf(false) }
@@ -345,9 +347,9 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
             }
             // Prossimo episodio quando partono i titoli di coda (o a 30 s dalla fine).
             val outro = ui.segments?.outroStartMs
-            if (nextCountdown == null && target.nextEpisodes.isNotEmpty() && duration > 0 &&
+            if (nextCountdown == null && !nextDismissed && target.nextEpisodes.isNotEmpty() && duration > 0 &&
                 position >= (outro ?: (duration - 30_000))
-            ) nextCountdown = 10
+            ) nextCountdown = 5
             delay(500)
         }
     }
@@ -447,7 +449,7 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
             pauseOverlay -> pauseOverlay = false
             controls -> hideControls()
             showSources && ui.current >= 0 -> showSources = false
-            nextCountdown != null && nextCountdown!! > 0 -> nextCountdown = null
+            nextCountdown != null && nextCountdown!! > 0 -> { nextCountdown = null; nextDismissed = true }
             else -> close()
         }
     }

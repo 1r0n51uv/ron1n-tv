@@ -257,7 +257,23 @@ private fun P2pPanel() {
         Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Streaming P2P", style = TvType.Headline)
             Text("Fonti torrent degli addon, riprodotte col motore di Nuvio. Il tuo IP è visibile agli altri peer.", style = TvType.Caption)
-            SettingRow("Streaming P2P", if (s.p2pEnabled) "Attivo" else "Disattivo") { ts.setP2pEnabled(!s.p2pEnabled) }
+            var askConsent by remember { androidx.compose.runtime.mutableStateOf(false) }
+            SettingRow("Streaming P2P", if (s.p2pEnabled) "Attivo" else "Disattivo") {
+                if (s.p2pEnabled) ts.setP2pEnabled(false) else askConsent = true
+            }
+            // Il consenso di Nuvio, prima di accendere il P2P (con il P2P spento le fonti torrent non compaiono).
+            if (askConsent && !s.p2pEnabled) {
+                Text(
+                    "Lo streaming P2P usa la tecnologia peer-to-peer. Abilitandolo accetti che: il tuo indirizzo IP sarà visibile agli altri peer; " +
+                        "sei l'unico responsabile per i contenuti a cui accedi; confermi di avere il diritto di trasmetterli nella tua giurisdizione. " +
+                        "Puoi disattivarlo qui in qualsiasi momento.",
+                    style = TvType.Caption,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PlatterButton("Abilita P2P", { ts.setP2pEnabled(true); askConsent = false }, autoFocus = true, width = 220.dp)
+                    PlatterButton("Annulla", { askConsent = false }, autoFocus = false, width = 220.dp)
+                }
+            }
             if (s.p2pEnabled) {
                 SettingRow("Profilo torrent", s.torrentProfile.label) {
                     val all = it.ron1n.tv.torrent.TorrentProfile.entries

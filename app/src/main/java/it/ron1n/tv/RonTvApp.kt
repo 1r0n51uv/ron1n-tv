@@ -68,7 +68,7 @@ class AppGraph(private val context: Context) {
     val addonClient = AddonClient()
     val homeCatalogs = HomeCatalogs(addonClient)
     val personalRows by lazy { it.ron1n.tv.core.account.PersonalRows(client, account, addonClient, translate = { tmdb.italian(it) }) }
-    val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(addonClient, ::homeAddonUrls, { xtream })
+    val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(addonClient, ::homeAddonUrls, { xtream }, log = { android.util.Log.i("ron1n-fonti", it) })
     val introDb = it.ron1n.tv.core.streams.IntroDbClient()
     val sports = it.ron1n.tv.core.sport.SportsClient()
 

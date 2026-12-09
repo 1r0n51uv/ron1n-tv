@@ -40,6 +40,8 @@ class SourceFinder(
     private val addonUrls: suspend () -> List<String>,
     private val xtream: () -> XtreamClient?,
     private val addonTimeoutMs: Long = 12_000,
+    /** Diario senza indirizzi né credenziali: solo nomi e conteggi. */
+    private val log: (String) -> Unit = {},
 ) {
     private val manifests = mutableMapOf<String, AddonManifest?>()
     private val manifestLock = Mutex()
@@ -52,10 +54,11 @@ class SourceFinder(
         val fromAddons = urls.map { url ->
             async {
                 safely {
-                    val manifest = manifest(url) ?: return@safely emptyList()
-                    if (!manifest.serves("stream", req.streamType, req.streamId)) return@safely emptyList()
-                    withTimeoutOrNull(addonTimeoutMs) { addons.streams(url, req.streamType, req.streamId) }.orEmpty()
-                        .mapNotNull { toSource(it, manifest.name) }
+                    val manifest = manifest(url) ?: return@safely emptyList<Source>().also { log("addon senza manifest") }
+                    if (!manifest.serves("stream", req.streamType, req.streamId)) return@safely emptyList<Source>().also { log("${manifest.name}: niente stream per ${req.streamType}") }
+                    val raw = withTimeoutOrNull(addonTimeoutMs) { addons.streams(url, req.streamType, req.streamId) }.orEmpty()
+                    raw.mapNotNull { toSource(it, manifest.name) }
+                        .also { log("${manifest.name}: ${raw.size} fonti, ${it.size} dirette (torrent esclusi)") }
                 }.orEmpty()
             }
         }
@@ -78,17 +81,17 @@ class SourceFinder(
     }
 
     private suspend fun iptvSources(req: PlayRequest): List<Source> {
-        val client = xtream() ?: return emptyList()
+        val client = xtream() ?: return emptyList<Source>().also { log("IPTV non configurato") }
         val wanted = normalizeTitle(req.name)
         if (wanted.isBlank()) return emptyList()
         return if (!req.isEpisode) {
             val items = vodLock.withLock { vod ?: client.vodStreams().also { vod = it } }
-            items.filter { titleMatches(it.name, wanted, it.year, req.year) }.take(3).map { item ->
+            items.filter { titleMatches(it.name, wanted, it.year, req.year) }.take(3).also { log("IPTV film: ${items.size} in catalogo, ${it.size} abbinati a \"$wanted\"") }.map { item ->
                 Source(client.movieUrl(item), "IPTV", "On Demand", item.name, StreamFactsParser.parse(item.name + " ita"))
             }
         } else {
             val shows = vodLock.withLock { series ?: client.series().also { series = it } }
-            val show = shows.firstOrNull { titleMatches(it.name, wanted, it.year, req.year) } ?: return emptyList()
+            val show = shows.firstOrNull { titleMatches(it.name, wanted, it.year, req.year) } ?: return emptyList<Source>().also { log("IPTV serie: nessun abbinamento a \"$wanted\" su ${shows.size}") }
             client.seriesEpisodes(show.seriesId)
                 .filter { it.season == req.season && it.episode == req.episode }
                 .map { ep -> Source(client.episodeUrl(ep), "IPTV", "On Demand", "${show.name} · S${ep.season}E${ep.episode}", StreamFactsParser.parse(show.name + " ita")) }

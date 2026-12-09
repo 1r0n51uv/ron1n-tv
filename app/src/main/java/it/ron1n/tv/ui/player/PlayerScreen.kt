@@ -304,7 +304,7 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
     }
 
     val introEnd = ui.segments?.introEndMs
-    val inIntro = introEnd != null && position in ((ui.segments?.introStartMs ?: 0) until introEnd - 1500)
+    val inIntro = currentSource != null && duration > 0 && position > 0 && introEnd != null && position in ((ui.segments?.introStartMs ?: 0) until introEnd - 1500)
 
     Box(
         Modifier

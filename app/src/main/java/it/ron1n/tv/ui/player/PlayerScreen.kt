@@ -348,6 +348,8 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
             factory = {
                 PlayerView(it).apply {
                     useController = false
+                    // Lo schermo resta acceso mentre guardi (niente salvaschermo di Fire OS).
+                    keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                     isFocusable = false

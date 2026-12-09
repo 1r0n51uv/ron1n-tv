@@ -129,6 +129,8 @@ fun LivePlayer(channels: List<LiveChannel>, startIndex: Int, onClose: () -> Unit
             factory = {
                 PlayerView(it).apply {
                     useController = false
+                    // Lo schermo resta acceso mentre guardi (niente salvaschermo di Fire OS).
+                    keepScreenOn = true
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     this.player = player

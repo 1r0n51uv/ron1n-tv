@@ -25,6 +25,7 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
             session.method == Method.POST && session.uri == "/extra" -> saveExtra(session)
             session.method == Method.POST && session.uri == "/nuvio" -> saveNuvio(session)
             session.method == Method.POST && session.uri == "/progress/forget" -> forgetProgress(session)
+            session.method == Method.POST && session.uri == "/progress/set" -> setProgress(session)
             session.method == Method.GET && (session.uri == "/" || session.uri == "/index.html") -> page(null)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Non trovato")
         }
@@ -65,6 +66,30 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
         if (key.isEmpty()) return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "chiave mancante")
         val ok = kotlinx.coroutines.runBlocking { graph.forgetProgress(key) }
         return newFixedLengthResponse(if (ok) Response.Status.OK else Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, if (ok) "tolto" else "errore")
+    }
+
+    /** Rimette un avanzamento a un punto preciso (per correggere una prova). */
+    private fun setProgress(session: IHTTPSession): Response {
+        session.parseBody(HashMap())
+        val p = session.parameters.mapValues { it.value.firstOrNull().orEmpty().trim() }
+        val id = p["id"].orEmpty()
+        val season = p["season"]?.toIntOrNull()
+        val episode = p["episode"]?.toIntOrNull()
+        val position = p["position"]?.toLongOrNull() ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "posizione mancante")
+        val duration = p["duration"]?.toLongOrNull() ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "durata mancante")
+        val entry = it.ron1n.tv.core.nuvio.WatchProgressEntry(
+            contentId = id,
+            contentType = p["type"] ?: "series",
+            videoId = if (season != null && episode != null) "$id:$season:$episode" else id,
+            season = season,
+            episode = episode,
+            position = position,
+            duration = duration,
+            lastWatched = p["lastWatched"]?.toLongOrNull() ?: System.currentTimeMillis(),
+            progressKey = it.ron1n.tv.core.nuvio.WatchProgressEntry.progressKey(id, season, episode),
+        )
+        graph.saveProgress(entry)
+        return newFixedLengthResponse(Response.Status.OK, MIME_PLAINTEXT, "impostato")
     }
 
     private fun saveExtra(session: IHTTPSession): Response {

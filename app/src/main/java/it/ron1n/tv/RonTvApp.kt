@@ -261,9 +261,11 @@ private class PrefsSessionStore(private val prefs: android.content.SharedPrefere
         prefs.getString(KEY, null)?.let { runCatching { json.decodeFromString<NuvioSession>(it) }.getOrNull() }
 
     override fun save(session: NuvioSession?) {
+        // commit, non apply: i refresh token di Supabase valgono una volta sola; se l'app si chiude prima
+        // che il nuovo sia scritto, al riavvio quello vecchio è già bruciato e l'account si scollega.
         prefs.edit().apply {
             if (session == null) remove(KEY) else putString(KEY, json.encodeToString(NuvioSession.serializer(), session))
-        }.apply()
+        }.commit()
     }
 
     private companion object {

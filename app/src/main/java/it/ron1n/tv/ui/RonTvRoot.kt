@@ -119,9 +119,12 @@ fun RonTvRoot() {
     val liveEntry = remember { FocusRequester() }
     val searchEntry = remember { FocusRequester() }
 
-    BackHandler(enabled = tab != TopTab.Home) {
+    BackHandler(enabled = tab != TopTab.Home && detail == null && live == null && playing == null) {
         tab = TopTab.Home
-        runCatching { homeTabFocus.requestFocus() }
+    }
+    // Tornati a Home con Indietro, il fuoco va sulla scheda Home (dopo che la pagina è cambiata).
+    LaunchedEffect(tab) {
+        if (tab == TopTab.Home && detail == null && playing == null && live == null && !DpadSignal.pressedRecently()) runCatching { homeTabFocus.requestFocus() }
     }
 
     // La barra galleggia sopra il contenuto: nessuna fascia dietro, solo la capsula di vetro.

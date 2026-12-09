@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         graph.registerInForeground()
         graph.configServer.startSafely()
+        graph.checkUpdates()
     }
 
     override fun onPause() {

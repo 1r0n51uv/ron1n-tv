@@ -76,6 +76,22 @@ class AppGraph(private val context: Context) {
     val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(addonClient, ::homeAddonUrls, { xtream }, log = { android.util.Log.i("ron1n-fonti", it) })
     val introDb = it.ron1n.tv.core.streams.IntroDbClient()
     val sports = it.ron1n.tv.core.sport.SportsClient()
+    val updates = it.ron1n.tv.core.update.UpdateChecker()
+    val availableUpdate = kotlinx.coroutines.flow.MutableStateFlow<it.ron1n.tv.core.update.Release?>(null)
+
+    fun checkUpdates() {
+        scope.launch { availableUpdate.value = runCatching { updates.newerThan(BuildConfig.VERSION_NAME) }.getOrNull() }
+    }
+
+    /** Scarica l'APK della release e chiede a Fire OS di installarlo (conferma di sistema). */
+    suspend fun installUpdate(release: it.ron1n.tv.core.update.Release) {
+        val file = updates.download(release, context.cacheDir.resolve("updates/ron1n-tv.apk"))
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "it.ron1n.tv.updates", file)
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
 
     /** URL dei sottotitoli italiani dagli addon dell'account che li offrono. */
     suspend fun subtitlesFor(req: it.ron1n.tv.core.streams.PlayRequest): List<String> = kotlinx.coroutines.coroutineScope {

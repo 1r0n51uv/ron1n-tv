@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 · 2026-12-09
+- Aggiornamenti dalle release GitHub, senza token: in Impostazioni compare "Installa" quando c'è una versione nuova.
+- TV in diretta funzionante sulla TV (HTTP in chiaro permesso, stream MPEG-TS).
+- Nessuna chiave nell'APK: il server Nuvio arriva dalla pagina di configurazione.
+- Interfaccia ridotta alla scala di Nuvio; schede Film e Serie con i cataloghi di quel tipo.
+- Episodi senza immagine con quella della serie; stagioni: il fuoco entra sulla stagione aperta.
+
 ## 0.4.0 · 2026-12-09
 - Home e scheda del titolo con la disposizione di Nuvio (anteprima del titolo a fuoco, Continua a guardare a card orizzontali, logo, pulsanti, episodi a card larghe, cast), nello stile vetro tvOS.
 - Fonti e Play: addon dell'account e VOD del provider IPTV come fonte, audio italiano prima della qualità; parte la migliore, Su apre l'elenco; ripiego automatico sulla fonte successiva.

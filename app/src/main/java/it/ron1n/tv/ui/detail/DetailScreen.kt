@@ -54,6 +54,7 @@ import it.ron1n.tv.core.streams.PlayRequest
 import it.ron1n.tv.ui.home.ImdbBadge
 import it.ron1n.tv.ui.player.PlayTarget
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
 import it.ron1n.tv.graph
 import it.ron1n.tv.ui.home.ActivityIndicator
 import it.ron1n.tv.ui.theme.FocusCard
@@ -269,14 +270,16 @@ private fun CastFace(member: CastMember) {
 }
 
 /** Stagioni come pillole, episodi in card larghe con immagine, numero, titolo, trama, durata e data. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun Episodes(meta: MetaDetail, preview: MetaPreview, onPlayEpisode: (MetaVideo) -> Unit) {
     val seasons = meta.seasons.filter { it > 0 }
     var season by remember(meta.id) { mutableStateOf(preview.season?.takeIf { it in seasons } ?: seasons.firstOrNull() ?: 1) }
+    val openSeason = remember { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(modifier = Modifier.focusRestorer(openSeason), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(seasons) { s ->
-                FocusCard(Modifier.height(48.dp), corner = 24.dp, onClick = { season = s }) { focused ->
+                FocusCard(Modifier.height(48.dp).then(if (s == season) Modifier.focusRequester(openSeason) else Modifier), corner = 24.dp, glassFill = false, onClick = { season = s }) { focused ->
                     Box(
                         Modifier.background(
                             when {
@@ -296,19 +299,21 @@ private fun Episodes(meta: MetaDetail, preview: MetaPreview, onPlayEpisode: (Met
         LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             items(episodes, key = { it.id.ifBlank { "${it.season}:${it.episode}" } }) { ep ->
                 val current = ep.season == preview.season && ep.episode == preview.episode
-                EpisodeCard(ep, if (current) preview.progress else null) { onPlayEpisode(ep) }
+                EpisodeCard(ep, if (current) preview.progress else null, fallbackArt = meta.background) { onPlayEpisode(ep) }
             }
         }
     }
 }
 
 @Composable
-private fun EpisodeCard(ep: MetaVideo, progress: Float?, onClick: () -> Unit) {
+private fun EpisodeCard(ep: MetaVideo, progress: Float?, fallbackArt: String?, onClick: () -> Unit) {
     val context = LocalContext.current
-    FocusCard(Modifier.size(320.dp, 206.dp), corner = 16.dp, glassFill = ep.thumbnail.isNullOrBlank(), onClick = onClick) {
-        if (!ep.thumbnail.isNullOrBlank()) {
+    // Senza fotogramma dell'episodio si usa l'immagine della serie: nessuna card vuota.
+    val art = ep.thumbnail?.takeIf { it.isNotBlank() } ?: fallbackArt
+    FocusCard(Modifier.size(320.dp, 206.dp), corner = 16.dp, glassFill = art == null, onClick = onClick) {
+        if (art != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(ep.thumbnail).size(640, 412).build(),
+                model = ImageRequest.Builder(context).data(art).size(640, 412).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

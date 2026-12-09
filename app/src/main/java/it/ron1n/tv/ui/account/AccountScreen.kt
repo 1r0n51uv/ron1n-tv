@@ -26,6 +26,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import it.ron1n.tv.ui.home.ActivityIndicator
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -71,7 +72,10 @@ fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
                 }
             }
         }
-        if (ui.qr == null) PhoneSetup()
+        if (ui.qr == null) {
+            UpdatePanel()
+            PhoneSetup()
+        }
     }
 }
 
@@ -212,6 +216,30 @@ private fun PlatterButton(label: String, onClick: () -> Unit, autoFocus: Boolean
             contentAlignment = Alignment.Center,
         ) {
             Text(label, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
+        }
+    }
+}
+
+/** Aggiornamenti dalle release GitHub, come Nuvio: compare solo se c'è una versione più nuova. */
+@Composable
+private fun UpdatePanel() {
+    val graph = androidx.compose.ui.platform.LocalContext.current.graph
+    val release by graph.availableUpdate.collectAsStateWithLifecycle()
+    val r = release ?: return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var state by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    GlassPanel(Modifier.width(720.dp), corner = 28.dp) {
+        Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Aggiornamento ${r.version} disponibile", style = TvType.Headline)
+            r.notes.lines().filter { it.isNotBlank() }.take(4).forEach { Text(it.trim().removePrefix("- "), style = TvType.Caption) }
+            state?.let { Text(it, style = TvType.Body.copy(color = TvColors.TextSecondary)) }
+            PlatterButton("Installa ${r.version}", {
+                state = "Scarico…"
+                scope.launch {
+                    state = runCatching { graph.installUpdate(r); "Conferma l'installazione sullo schermo." }
+                        .getOrElse { "Download non riuscito: riprova." }
+                }
+            }, autoFocus = false)
         }
     }
 }

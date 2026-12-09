@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Aggiornamenti dalle release GitHub: Fire OS chiede conferma all'installazione. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Fire TV / Android TV: telecomando, niente touch. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -16,6 +18,16 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.RonTv"
         android:usesCleartextTraffic="true">
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="it.ron1n.tv.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

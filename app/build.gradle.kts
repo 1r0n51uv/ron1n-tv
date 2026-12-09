@@ -22,8 +22,8 @@ android {
         applicationId = "it.ron1n.tv"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         buildConfigField("String", "NUVIO_SUPABASE_URL", local("NUVIO_SUPABASE_URL"))
         buildConfigField("String", "NUVIO_SUPABASE_ANON_KEY", local("NUVIO_SUPABASE_ANON_KEY"))
@@ -83,4 +83,5 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
     implementation(libs.media3.ui)
+    implementation(libs.nanohttpd)
 }

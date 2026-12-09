@@ -18,6 +18,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import it.ron1n.tv.ui.theme.glass
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,20 +64,17 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     private var catalogs: List<HomeCatalog>? = null
     private var job: Job? = null
 
-    fun type(text: String) = setQuery(_ui.value.query + text)
-    fun backspace() = setQuery(_ui.value.query.dropLast(1))
-    fun clear() = setQuery("")
-
-    private fun setQuery(q: String) {
+    fun setQuery(q: String) {
+        if (q == _ui.value.query) return
         _ui.value = _ui.value.copy(query = q)
         job?.cancel()
-        if (q.trim().length < 2) {
+        if (q.trim().length < 3) {
             _ui.value = _ui.value.copy(rows = emptyList(), searching = false, searched = false)
             return
         }
-        // Si cerca quando smetti di scrivere per un attimo, non a ogni lettera.
+        // Parte da sola dopo 3 lettere, quando smetti di scrivere per un attimo; la ricerca superata si annulla.
         job = viewModelScope.launch {
-            delay(450)
+            delay(300)
             _ui.value = _ui.value.copy(searching = true)
             val cats = catalogs ?: graph.homeCatalogs.searchCatalogs(graph.homeAddonUrls()).also { catalogs = it }
             val rows = graph.homeCatalogs.search(cats, q)
@@ -76,38 +83,46 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private val keyRows = listOf("abcdefghijklm", "nopqrstuvwxyz", "1234567890")
-
-/** Cerca: tastiera a schermo (stile tvOS, a righe) e risultati dagli addon, una riga per catalogo. */
+/** Cerca: campo di testo con la tastiera di sistema di Fire OS; risultati dagli addon, una riga per catalogo. */
 @Composable
 fun SearchScreen(entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) -> Unit, vm: SearchViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val keyboard = LocalSoftwareKeyboardController.current
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item {
-            Column(Modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                GlassPanel(Modifier.fillMaxWidth().height(56.dp), corner = 28.dp) {
-                    Text(
-                        ui.query.ifEmpty { "Film, serie…" },
-                        style = TvType.Title.copy(color = if (ui.query.isEmpty()) TvColors.TextTertiary else TvColors.Text),
-                        modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 24.dp),
-                    )
-                }
-                keyRows.forEachIndexed { r, keys ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        keys.forEachIndexed { i, c ->
-                            Key(c.toString(), Modifier.then(if (r == 0 && i == 0) Modifier.focusRequester(entry) else Modifier)) { vm.type(c.toString()) }
+            val interaction = remember { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            Box(Modifier.padding(horizontal = 48.dp)) {
+                BasicTextField(
+                    value = ui.query,
+                    onValueChange = vm::setQuery,
+                    singleLine = true,
+                    interactionSource = interaction,
+                    textStyle = TvType.Title,
+                    cursorBrush = SolidColor(TvColors.Text),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(entry),
+                    decorationBox = { field ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(60.dp)
+                                .glass(RoundedCornerShape(30.dp), focused)
+                                .padding(horizontal = 26.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (ui.query.isEmpty()) {
+                                Text(if (focused) "Premi OK per scrivere" else "Film, serie…", style = TvType.Title.copy(color = TvColors.TextTertiary))
+                            }
+                            field()
                         }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Key("spazio", Modifier.width(220.dp)) { vm.type(" ") }
-                    Key("⌫", Modifier.width(100.dp)) { vm.backspace() }
-                    Key("cancella", Modifier.width(160.dp)) { vm.clear() }
-                }
+                    },
+                )
             }
         }
         when {
@@ -116,15 +131,6 @@ fun SearchScreen(entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) ->
                 Text("Nessun risultato per “${ui.query.trim()}”.", style = TvType.Body.copy(color = TvColors.TextSecondary), modifier = Modifier.padding(horizontal = 48.dp))
             }
             else -> items(ui.rows, key = { it.key }) { row -> PosterRow(row, null, onOpen) }
-        }
-    }
-}
-
-@Composable
-private fun Key(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FocusCard(modifier.height(48.dp).then(if (label.length == 1) Modifier.width(48.dp) else Modifier), corner = 12.dp, onClick = onClick) { focused ->
-        Box(Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Text(label, style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
         }
     }
 }

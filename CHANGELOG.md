@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 · 2026-12-09
+- Righe personali dall'account Nuvio: Continua a guardare, Nuovi episodi, In arrivo questa settimana.
+- Barra delle schede circolare; le schede si aprono solo spostandosi con le frecce.
+- Login col QR con conto alla rovescia, Rigenera e Annulla.
+- Scheda del titolo: immagine grande, trama, Riproduci/Riprendi (Play in arrivo), stagioni ed episodi.
+- TV in diretta: categorie e canali Xtream con guida breve, player a schermo intero con cambio canale.
+- Cerca con la tastiera di sistema: parte da sola dopo 3 lettere, risultati dagli addon.
+- Configurazione dal telefono: pagina sulla rete di casa (QR in Impostazioni) per la sorgente IPTV.
+
 ## 0.2.0 · 2026-12-08
 - Home con le righe dei cataloghi degli addon, a copertine: Cinemeta prima del login, gli addon dell'account dopo.
 - Le righe vuote non si mostrano più.

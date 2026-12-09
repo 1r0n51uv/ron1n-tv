@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
 import it.ron1n.tv.core.nuvio.QrLoginState
+import it.ron1n.tv.graph
 import it.ron1n.tv.ui.theme.FocusCard
 import it.ron1n.tv.ui.theme.GlassPanel
 import it.ron1n.tv.ui.theme.TvColors
@@ -47,7 +48,11 @@ fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
 
     BackHandler(enabled = ui.qr != null) { vm.cancelQrLogin() }
 
-    Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp), contentAlignment = Alignment.TopCenter) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
         GlassPanel(Modifier.width(720.dp).focusRequester(entry).focusGroup(), corner = 28.dp) {
             Column(Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("Account Nuvio", style = TvType.Title)
@@ -65,6 +70,35 @@ fun AccountScreen(entry: FocusRequester, vm: AccountViewModel = viewModel()) {
                     ui.qr != null -> QrPanel(state = ui.qr!!, onRegenerate = vm::startQrLogin, onCancel = vm::cancelQrLogin)
                     else -> SignedOut(onSignIn = vm::startQrLogin)
                 }
+            }
+        }
+        if (ui.qr == null) PhoneSetup()
+    }
+}
+
+/** Configura dal telefono: QR verso la pagina della TV sulla rete di casa. */
+@Composable
+private fun PhoneSetup() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val graph = context.graph
+    val ip = remember { graph.deviceIp }
+    val iptv by graph.iptv.collectAsStateWithLifecycle()
+    GlassPanel(Modifier.width(720.dp), corner = 28.dp) {
+        Row(Modifier.padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (ip != null) {
+                val url = "http://$ip:${it.ron1n.tv.server.CONFIG_PORT}"
+                val bitmap = remember(url) { qrBitmap(url, 320) }
+                Box(Modifier.size(150.dp).background(TvColors.Text, RoundedCornerShape(16.dp)).padding(10.dp)) {
+                    Image(bitmap = bitmap, contentDescription = "QR per configurare dal telefono", modifier = Modifier.fillMaxSize())
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Configura dal telefono", style = TvType.Headline)
+                    Text("Inquadra il codice con il telefono, sulla stessa rete di casa.", style = TvType.Body.copy(color = TvColors.TextSecondary))
+                    Text(url, style = TvType.Caption)
+                    Text(if (iptv != null) "Sorgente IPTV: configurata" else "Sorgente IPTV: da configurare", style = TvType.Caption.copy(color = TvColors.Text))
+                }
+            } else {
+                Text("La TV non è in rete: la configurazione dal telefono non è disponibile.", style = TvType.Body.copy(color = TvColors.TextSecondary))
             }
         }
     }

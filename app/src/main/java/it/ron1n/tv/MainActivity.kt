@@ -23,6 +23,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         graph.registerInForeground()
+        graph.configServer.startSafely()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        graph.configServer.stopSafely()
     }
 
     // Le frecce del telecomando guidano l'inclinazione della card a fuoco.

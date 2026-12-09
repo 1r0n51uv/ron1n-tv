@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,24 +74,29 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     private var epgJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            graph.iptv.collectLatest { reload() }
+        }
+    }
+
+    private suspend fun reload() {
         val client = graph.xtream
         if (client == null) {
             _ui.value = LiveUi(configured = false, loading = false)
-        } else {
-            viewModelScope.launch {
-                runCatching {
-                    val cats = client.liveCategories()
-                    all = client.liveChannels()
-                    // Solo categorie con canali, nell'ordine del provider.
-                    val used = all.flatMap { it.categoryIds }.toSet()
-                    cats.filter { it.id in used }
-                }.onSuccess { cats ->
-                    val first = cats.firstOrNull()?.id
-                    _ui.value = LiveUi(loading = false, categories = cats, selected = first, channels = channelsOf(first))
-                }.onFailure {
-                    _ui.value = LiveUi(loading = false, error = "Non riesco a raggiungere il provider IPTV.")
-                }
-            }
+            return
+        }
+        _ui.value = LiveUi(loading = true)
+        runCatching {
+            val cats = client.liveCategories()
+            all = client.liveChannels()
+            // Solo categorie con canali, nell'ordine del provider.
+            val used = all.flatMap { it.categoryIds }.toSet()
+            cats.filter { it.id in used }
+        }.onSuccess { cats ->
+            val first = cats.firstOrNull()?.id
+            _ui.value = LiveUi(loading = false, categories = cats, selected = first, channels = channelsOf(first))
+        }.onFailure {
+            _ui.value = LiveUi(loading = false, error = "Non riesco a raggiungere il provider IPTV.")
         }
     }
 
@@ -132,7 +138,7 @@ fun EpgEntry.label() = hhmm.format(Date(startMs)) + "  " + title
 fun LiveScreen(entry: FocusRequester, onPlay: (List<LiveChannel>, Int) -> Unit, vm: LiveViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     when {
-        !ui.configured -> CalmPlaceholder("Nessuna sorgente IPTV configurata.")
+        !ui.configured -> CalmPlaceholder("Nessuna sorgente IPTV: configurala dal telefono in Impostazioni.")
         ui.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ActivityIndicator() }
         ui.error != null -> CalmPlaceholder(ui.error!!)
         else -> Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {

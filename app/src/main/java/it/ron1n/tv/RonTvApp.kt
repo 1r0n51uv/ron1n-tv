@@ -106,22 +106,32 @@ class AppGraph(private val context: Context) {
         scope.launch { registration.registerIfSignedIn(force) }
     }
 
-    /**
-     * La sorgente IPTV. Finché non c'è la pagina QR, arriva da un file iptv.json messo dal mini PC nella
-     * cartella dell'app (adb push): si importa una volta nelle preferenze e il file si cancella.
-     */
-    val iptvConfig: XtreamConfig? by lazy {
-        val json = Json { ignoreUnknownKeys = true }
-        val file = context.getExternalFilesDir(null)?.resolve("iptv.json")
-        if (file != null && file.exists()) {
-            runCatching { json.decodeFromString<XtreamConfig>(file.readText()) }.getOrNull()
-                ?.takeIf { it.isValid }
-                ?.let { prefs.edit().putString(KEY_IPTV, json.encodeToString(XtreamConfig.serializer(), it)).apply() }
-            file.delete()
+    private val iptvJson = Json { ignoreUnknownKeys = true }
+
+    /** La sorgente IPTV (una sola), dalla pagina di configurazione che si apre dal telefono. */
+    val iptv = kotlinx.coroutines.flow.MutableStateFlow(
+        prefs.getString(KEY_IPTV, null)?.let { runCatching { iptvJson.decodeFromString<XtreamConfig>(it) }.getOrNull() },
+    )
+    private var xtreamFor: XtreamConfig? = null
+    private var xtreamClient: XtreamClient? = null
+
+    val xtream: XtreamClient?
+        @Synchronized get() {
+            val config = iptv.value ?: return null
+            if (config != xtreamFor) {
+                xtreamFor = config
+                xtreamClient = XtreamClient(config)
+            }
+            return xtreamClient
         }
-        prefs.getString(KEY_IPTV, null)?.let { runCatching { json.decodeFromString<XtreamConfig>(it) }.getOrNull() }
+
+    fun saveIptv(config: XtreamConfig) {
+        prefs.edit().putString(KEY_IPTV, iptvJson.encodeToString(XtreamConfig.serializer(), config)).apply()
+        iptv.value = config
     }
-    val xtream: XtreamClient? by lazy { iptvConfig?.let { XtreamClient(it) } }
+
+    val configServer by lazy { it.ron1n.tv.server.ConfigServer(this) }
+    val deviceIp: String? get() = it.ron1n.tv.server.deviceIpAddress()
 
     private fun installationId(): String {
         prefs.getString(KEY_INSTALLATION_ID, null)?.takeIf(::isValidInstallationId)?.let { return it }

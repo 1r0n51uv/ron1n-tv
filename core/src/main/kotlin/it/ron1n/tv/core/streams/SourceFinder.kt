@@ -127,12 +127,13 @@ fun normalizeTitle(raw: String): String {
     var t = raw.lowercase()
     t = t.replace(Regex("""^\s*(\[[^]]*]|\|[^|]*\||[a-z]{2,3}\s*[:|-])\s*"""), "") // "IT: ", "[ITA] ", "|IT| "
     t = t.replace(Regex("""\((19|20)\d{2}\)|\b(19|20)\d{2}\s*$"""), "")
-    t = Normalizer.normalize(t, Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""), "")
+    if (t.any { it.code > 127 }) t = Normalizer.normalize(t, Normalizer.Form.NFD).replace(MARKS, "")
     t = t.replace("&", " e ").replace(Regex("""[^a-z0-9]+"""), " ").trim()
     return t
 }
 
 private val YEAR = Regex("""(19|20)\d{2}""")
+private val MARKS = Regex("""\p{Mn}+""")
 
 fun titleMatches(candidate: String, wanted: String, candidateYear: Int?, wantedYear: Int?): Boolean {
     if (normalizeTitle(candidate) != wanted) return false

@@ -137,6 +137,8 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
             resumeMs = resume,
             nextEpisodes = next,
             chooseSource = choose,
+            backdrop = meta?.background ?: preview.background,
+            logo = meta?.logo ?: preview.logo,
         )
     }
     // Riproduci: film, o il primo episodio; Riprendi: dove eri rimasto.

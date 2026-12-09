@@ -37,6 +37,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -88,6 +91,9 @@ data class PlayTarget(
     val nextEpisodes: List<MetaVideo> = emptyList(),
     /** true: si apre l'elenco delle fonti invece di partire con la migliore. */
     val chooseSource: Boolean = false,
+    /** Sfondo e logo del titolo, per il caricamento e il pannello fonti (come Nuvio). */
+    val backdrop: String? = null,
+    val logo: String? = null,
 )
 
 data class PlayUi(
@@ -186,6 +192,8 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
     var showSources by remember { mutableStateOf(target.chooseSource) }
     var nextCountdown by remember { mutableStateOf<Int?>(null) }
     var resumeApplied by remember { mutableStateOf(false) }
+    // Il caricamento col logo resta finché non si vede il primo fotogramma.
+    var firstFrame by remember { mutableStateOf(false) }
 
     val player = remember {
         ExoPlayer.Builder(context)
@@ -210,9 +218,11 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 resumeApplied = false
+                firstFrame = false
                 vm.failCurrent()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onRenderedFirstFrame() { firstFrame = true }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_ENDED && target.nextEpisodes.isNotEmpty()) nextCountdown = 0
@@ -338,7 +348,7 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
                         }
                         true
                     }
-                    Key.DirectionUp -> { showSources = true; true }
+                    Key.DirectionUp -> { player.pause(); showSources = true; true }
                     else -> false
                 }
             }
@@ -357,7 +367,10 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
             },
             modifier = Modifier.fillMaxSize(),
         )
-        if (ui.finding || (buffering && currentSource != null)) {
+        val choosing = showSources || (!ui.finding && ui.current < 0 && ui.sources.isNotEmpty())
+        if (!firstFrame && !choosing) {
+            LoadingOverlay(target)
+        } else if (buffering && currentSource != null && !choosing) {
             Box(Modifier.align(Alignment.Center)) { ActivityIndicator(44.dp) }
         }
 
@@ -400,48 +413,151 @@ fun PlayerScreen(target: PlayTarget, onClose: (positionMs: Long) -> Unit, onNext
                 Text(m, style = TvType.Body, modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp))
             }
         }
-        if (showSources || (!ui.finding && ui.current < 0 && ui.sources.isNotEmpty())) {
-            SourcesPanel(target, ui, onPick = { vm.choose(it); showSources = false }, modifier = Modifier.align(Alignment.CenterEnd))
+        if (choosing) {
+            // Le fonti non stanno sopra il video: come in Nuvio, sopra lo sfondo del titolo, a video in pausa.
+            SourcesScreen(target, ui, positionMs = if (resumeApplied) position else target.resumeMs, onPick = {
+                if (it == ui.current) player.play() else { firstFrame = false; vm.choose(it) }
+                showSources = false
+            })
         }
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
-/** Le fonti, come il pannello di Nuvio: a destra, la migliore in cima, con i dati che contano. */
+/** Il caricamento come Nuvio: sfondo del titolo scurito e, al centro, il logo che pulsa lento. */
 @Composable
-private fun SourcesPanel(target: PlayTarget, ui: PlayUi, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun LoadingOverlay(target: PlayTarget) {
+    val context = LocalContext.current
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "logo")
+    val scale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.06f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(2000, easing = androidx.compose.animation.core.LinearEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "scale",
+    )
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        target.backdrop?.let {
+            coil3.compose.AsyncImage(
+                model = coil3.request.ImageRequest.Builder(context).data(it).size(960, 540).build(),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x4D000000), 0.35f to Color(0x99000000), 0.7f to Color(0xCC000000), 1f to Color(0xE6000000))))
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) {
+            if (!target.logo.isNullOrBlank()) {
+                coil3.compose.AsyncImage(
+                    model = coil3.request.ImageRequest.Builder(context).data(target.logo).size(640, 360).build(),
+                    contentDescription = target.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.width(320.dp).height(180.dp),
+                )
+            } else {
+                Text(target.title, style = TvType.LargeTitle)
+            }
+        }
+    }
+}
+
+/**
+ * Le fonti come in Nuvio: sopra lo sfondo del titolo (il video è in pausa o non è ancora partito), a sinistra
+ * logo ed episodio, a destra il pannello di vetro con "Riprendi da", i filtri per fonte e l'elenco.
+ */
+@Composable
+private fun SourcesScreen(target: PlayTarget, ui: PlayUi, positionMs: Long, onPick: (Int) -> Unit) {
+    val context = LocalContext.current
+    var filter by remember { mutableStateOf<String?>(null) }
+    val origins = remember(ui.sources) { ui.sources.map { it.origin }.distinct() }
+    val shown = ui.sources.withIndex().filter { filter == null || it.value.origin == filter }
     val first = remember { FocusRequester() }
-    GlassPanel(modifier.padding(end = 48.dp, top = 48.dp, bottom = 48.dp).width(860.dp).fillMaxSize(), corner = 28.dp) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Fonti · ${target.title}", style = TvType.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (target.resumeMs > 0) Text("Riprende da ${fmt(target.resumeMs)}", style = TvType.Caption)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(ui.sources) { i, s ->
-                    FocusCard(
-                        Modifier.fillMaxWidth().height(96.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                        corner = 16.dp,
-                        onClick = { onPick(i) },
-                    ) { focused ->
-                        Column(
-                            Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            val ink = if (focused) TvColors.FocusText else TvColors.Text
-                            val soft = if (focused) Color(0x99000000) else TvColors.TextSecondary
-                            Row {
-                                Text(s.label, style = TvType.Tab.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(s.origin, style = TvType.Caption.copy(color = soft))
+    Box(Modifier.fillMaxSize().background(TvColors.Backdrop)) {
+        target.backdrop?.let {
+            coil3.compose.AsyncImage(
+                model = coil3.request.ImageRequest.Builder(context).data(it).size(960, 540).build(),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xE60F0F10), 0.4f to Color(0x990F0F10), 1f to Color(0xB30F0F10))))
+        Row(Modifier.fillMaxSize().padding(40.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Column(Modifier.width(360.dp).fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!target.logo.isNullOrBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = coil3.request.ImageRequest.Builder(context).data(target.logo).size(640, 300).build(),
+                        contentDescription = target.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.width(300.dp).height(140.dp),
+                    )
+                } else {
+                    Text(target.title, style = TvType.LargeTitle, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                target.subtitle?.let {
+                    Spacer(Modifier.height(16.dp))
+                    Text(it, style = TvType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            GlassPanel(Modifier.fillMaxSize(), corner = 28.dp) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (positionMs > 0) {
+                        Box(Modifier.background(Color(0x33FFFFFF), RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Text("Riprendi da ${fmt(positionMs)}", style = TvType.Tab)
+                        }
+                    }
+                    // Filtri per fonte: Tutto, poi ogni addon, plugin o IPTV.
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items((listOf<String?>(null) + origins).size) { i ->
+                            val o = (listOf<String?>(null) + origins)[i]
+                            FocusCard(Modifier.height(44.dp), corner = 22.dp, glassFill = false, onClick = { filter = o }) { focused ->
+                                Box(
+                                    Modifier.background(
+                                        when {
+                                            focused -> TvColors.Focus
+                                            filter == o -> Color(0x40FFFFFF)
+                                            else -> Color.Transparent
+                                        },
+                                        RoundedCornerShape(22.dp),
+                                    ).padding(horizontal = 18.dp, vertical = 10.dp),
+                                ) {
+                                    Text(o ?: "Tutto", style = TvType.Tab.copy(color = if (focused) TvColors.FocusText else TvColors.Text))
+                                }
                             }
-                            Text(s.detail, style = TvType.Caption.copy(color = soft), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            val tags = listOfNotNull(
-                                "ITA".takeIf { s.facts.italianAudio },
-                                s.facts.resolution.takeIf { it > 0 }?.let { "${it}p" },
-                                "HDR".takeIf { s.facts.hdr },
-                                "DV".takeIf { s.facts.dolbyVision },
-                                s.facts.sizeBytes?.let { "%.1f GB".format(it / 1_073_741_824.0) },
-                                "non riuscita".takeIf { i in ui.failed },
-                            )
-                            if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), style = TvType.Caption.copy(color = soft))
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(shown, key = { _, it -> it.index }) { pos, (i, s) ->
+                            FocusCard(
+                                Modifier.fillMaxWidth().height(104.dp).then(if (pos == 0) Modifier.focusRequester(first) else Modifier),
+                                corner = 16.dp,
+                                onClick = { onPick(i) },
+                            ) { focused ->
+                                Row(
+                                    Modifier.fillMaxSize().background(if (focused) TvColors.Focus else Color.Transparent, RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val ink = if (focused) TvColors.FocusText else TvColors.Text
+                                    val soft = if (focused) Color(0x99000000) else TvColors.TextSecondary
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(s.label, style = TvType.Tab.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(s.detail, style = TvType.Caption.copy(color = soft), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        val tags = listOfNotNull(
+                                            "ITA".takeIf { s.facts.italianAudio },
+                                            s.facts.resolution.takeIf { it > 0 }?.let { "${it}p" },
+                                            "HDR".takeIf { s.facts.hdr },
+                                            "DV".takeIf { s.facts.dolbyVision },
+                                            s.facts.sizeBytes?.let { "%.1f GB".format(it / 1_073_741_824.0) },
+                                            "in uso".takeIf { i == ui.current },
+                                            "non riuscita".takeIf { i in ui.failed },
+                                        )
+                                        if (tags.isNotEmpty()) Text(tags.joinToString("  ·  "), style = TvType.Caption.copy(color = soft))
+                                    }
+                                    Text(s.origin, style = TvType.Caption.copy(color = soft), modifier = Modifier.padding(start = 12.dp))
+                                }
+                            }
                         }
                     }
                 }

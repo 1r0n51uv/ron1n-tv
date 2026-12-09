@@ -12,6 +12,8 @@ dependencies {
     api(libs.coroutines.core)
     api(libs.serialization.json)
     api(libs.okhttp)
+    // Lettura a flusso del catalogo IPTV (90.000 titoli): JsonReader di Gson salta i campi che non servono.
+    implementation(libs.gson)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

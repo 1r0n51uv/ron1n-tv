@@ -6,7 +6,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -93,20 +92,46 @@ class XtreamClient(
      * I film del provider che passano il filtro, letti a pezzi dalla rete: il catalogo può avere 90.000
      * titoli (36 MB) e tenerlo tutto in memoria sulla TV (2 GB) non va.
      */
-    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     suspend fun vodMatching(keep: (VodItem) -> Boolean): List<VodItem> = withContext(io) {
         val url = apiUrl("get_vod_streams")
         http.newCall(Request.Builder().url(url).header("User-Agent", "ron1n-tv").build()).execute().use { r ->
             if (!r.isSuccessful) throw XtreamException("get_vod_streams", r.code)
-            val stream = r.body?.byteStream() ?: return@use emptyList()
-            json.decodeToSequence(stream, VodDto.serializer(), kotlinx.serialization.json.DecodeSequenceMode.ARRAY_WRAPPED)
-                .mapNotNull { d ->
-                    val id = d.streamId.text().toLongOrNull() ?: return@mapNotNull null
-                    VodItem(id, d.name.orEmpty().trim(), d.containerExtension?.ifBlank { null } ?: "mp4", d.year.text().toIntOrNull(), d.tmdb.text().ifBlank { null })
+            val body = r.body ?: return@use emptyList()
+            val out = mutableListOf<VodItem>()
+            // JsonReader: si leggono solo nome, id, estensione e anno; il resto si salta senza costruire oggetti.
+            com.google.gson.stream.JsonReader(body.charStream()).use { reader ->
+                reader.isLenient = true
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    var id: Long? = null
+                    var name = ""
+                    var ext = "mp4"
+                    var year: Int? = null
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "stream_id" -> id = readScalar(reader)?.toLongOrNull()
+                            "name" -> name = readScalar(reader).orEmpty().trim()
+                            "container_extension" -> ext = readScalar(reader)?.ifBlank { null } ?: "mp4"
+                            "year" -> year = readScalar(reader)?.toIntOrNull()
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                    val item = VodItem(id ?: continue, name, ext, year, null)
+                    if (keep(item)) out += item
                 }
-                .filter(keep)
-                .toList()
+                reader.endArray()
+            }
+            out
         }
+    }
+
+    private fun readScalar(reader: com.google.gson.stream.JsonReader): String? = when (reader.peek()) {
+        com.google.gson.stream.JsonToken.NULL -> { reader.nextNull(); null }
+        com.google.gson.stream.JsonToken.STRING, com.google.gson.stream.JsonToken.NUMBER -> reader.nextString()
+        com.google.gson.stream.JsonToken.BOOLEAN -> reader.nextBoolean().toString()
+        else -> { reader.skipValue(); null }
     }
 
     /** Le serie del provider (solo come fonte al Play). */

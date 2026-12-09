@@ -104,7 +104,11 @@ fun HomeScreen(
         val f = focused ?: return@LaunchedEffect
         delay(220)
         hero = f
-        // Trama e generi in italiano da TMDB, se c'è la chiave (gli addon li danno spesso in inglese).
+    }
+    // Trama e generi in italiano da TMDB, se c'è la chiave (gli addon li danno spesso in inglese),
+    // anche per il primo titolo mostrato.
+    LaunchedEffect(hero.id, hero.season) {
+        val f = hero
         if (graph.tmdb.enabled && f.season == null) {
             val tr = graph.tmdb.italian(MetaDetail(f.id, if (f.type == "series") "series" else "movie", f.name, description = f.description, genres = f.genres))
             if (hero === f) hero = f.copy(name = tr.name, description = tr.description, genres = tr.genres)
@@ -273,12 +277,12 @@ private fun PosterCard(meta: MetaPreview, modifier: Modifier = Modifier, onOpen:
         FocusCard(
             modifier.focusRequester(self).size(PosterWidth, PosterHeight).onFocusChanged { if (it.isFocused) onFocus(meta) },
             corner = 12.dp,
-            glassFill = meta.poster.isNullOrBlank(),
+            glassFill = true,
             onClick = { onOpen(meta, self) },
         ) {
-            if (meta.poster.isNullOrBlank()) {
-                Text(meta.name, style = TvType.Body.copy(textAlign = TextAlign.Center), modifier = Modifier.padding(12.dp))
-            } else {
+            // Il titolo sta sotto l'immagine: se la locandina non arriva, la card non resta vuota.
+            Text(meta.name, style = TvType.Body.copy(textAlign = TextAlign.Center), modifier = Modifier.padding(12.dp))
+            if (!meta.poster.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(meta.poster).size(264, 396).build(),
                     contentDescription = meta.name,

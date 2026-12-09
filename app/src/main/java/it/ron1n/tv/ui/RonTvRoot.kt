@@ -122,9 +122,13 @@ fun RonTvRoot() {
     BackHandler(enabled = tab != TopTab.Home && detail == null && live == null && playing == null) {
         tab = TopTab.Home
     }
-    // Tornati a Home con Indietro, il fuoco va sulla scheda Home (dopo che la pagina è cambiata).
+    // All'avvio e quando la scheda cambia senza frecce (Indietro, riapertura), il fuoco va sulla scheda aperta:
+    // così non resta "da nessuna parte" e la prima freccia non apre la pagina sbagliata.
     LaunchedEffect(tab) {
-        if (tab == TopTab.Home && detail == null && playing == null && live == null && !DpadSignal.pressedRecently()) runCatching { homeTabFocus.requestFocus() }
+        if (detail == null && playing == null && live == null && !DpadSignal.pressedRecently()) {
+            kotlinx.coroutines.delay(50)
+            runCatching { tabRequesters.getValue(tab).requestFocus() }
+        }
     }
 
     // La barra galleggia sopra il contenuto: nessuna fascia dietro, solo la capsula di vetro.
@@ -275,11 +279,11 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
                         // Come su tvOS, la scheda si apre appena riceve il fuoco.
                         onFocused = {
                             focusedTab = item
-                            if (DpadSignal.pressedRecently() && (DpadSignal.dx != 0 || DpadSignal.dy == -1)) {
+                            if (DpadSignal.pressedRecently() && DpadSignal.dx != 0) {
                                 onSelect(item)
                             } else if (item != selected) {
-                                // Il fuoco è arrivato qui da solo (es. è sparito il pulsante che lo aveva):
-                                // non si cambia pagina, si torna sulla scheda aperta.
+                                // Il fuoco è arrivato qui da solo o salendo dal contenuto: come su tvOS non si
+                                // cambia pagina, si va sulla scheda aperta. Le schede si aprono solo con Sinistra/Destra.
                                 runCatching { requesters.getValue(selected).requestFocus() }
                             }
                         },

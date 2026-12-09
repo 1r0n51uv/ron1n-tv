@@ -250,7 +250,11 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
     }
     LaunchedEffect(ui.loading, playTarget.request) { if (!ui.loading) vm.prefetch(playTarget.request) }
     // Il fuoco va su Riproduci appena compare.
-    LaunchedEffect(ui.sources[playTarget.request]) { if ((ui.sources[playTarget.request] ?: 0) > 0) runCatching { primary.requestFocus() } }
+    // Una volta sola: le fonti che arrivano dopo non devono riportare indietro il fuoco.
+    var focusedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.sources[playTarget.request]) {
+        if (!focusedOnce && (ui.sources[playTarget.request] ?: 0) > 0) { focusedOnce = runCatching { primary.requestFocus() }.isSuccess }
+    }
 }
 
 private fun nextAiring(meta: MetaDetail?): String? {

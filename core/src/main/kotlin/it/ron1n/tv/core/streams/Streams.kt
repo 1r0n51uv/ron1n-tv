@@ -100,19 +100,20 @@ object StreamFactsParser {
 }
 
 /**
- * L'ordine delle fonti, il migliore prima. Regola del perimetro: l'audio italiano viene prima della
- * qualità. Poi: niente registrazioni dal cinema, niente AV1 o solo Dolby Vision che la TV non regge,
- * risoluzione (4K solo fino a dove serve: la TV è 4K), provenienza (Remux, BluRay, WEB…), HDR, dimensione.
+ * L'ordine delle fonti, il migliore prima (regola decisa con l'utente): 1) audio italiano; 2) la fonte IPTV;
+ * 3) risoluzione più alta; 4) dimensione più grande. Poi: niente registrazioni dal cinema né AV1, provenienza,
+ * HDR. La scelta fatta a mano nel pannello fonti si ricorda per il titolo e vince su tutto (nell'app).
  */
 object SourceRank {
     fun rank(sources: List<Source>): List<Source> = sources.withIndex().sortedWith(
         compareByDescending<IndexedValue<Source>> { it.value.facts.italianAudio }
+            .thenByDescending { it.value.origin == "IPTV" }
             .thenBy { if (it.value.facts.cam) 1 else 0 }
             .thenBy { if (it.value.facts.av1) 1 else 0 }
             .thenByDescending { it.value.facts.resolution }
+            .thenByDescending { it.value.facts.sizeBytes ?: -1 }
             .thenByDescending { it.value.facts.sourceRank }
             .thenByDescending { it.value.facts.hdr }
-            .thenByDescending { it.value.facts.sizeBytes ?: -1 }
             .thenBy { it.index },
     ).map { it.value }
 }

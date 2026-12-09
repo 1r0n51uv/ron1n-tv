@@ -89,8 +89,8 @@ fun Modifier.tvBackdrop(): Modifier = drawWithCache {
     canvas.drawRect(full, paint)
     paint.shader = null
     listOf(
-        Brush.radialGradient(0f to Color(0x40343438), 1f to Color.Transparent, center = Offset(w * 0.5f, h * 0.95f), radius = w * 0.75f),
-        Brush.radialGradient(0f to Color(0x1A5A6A8A), 1f to Color.Transparent, center = Offset(w * 0.15f, h * 0.1f), radius = w * 0.45f),
+        // Sfondo nero uniforme, come Nuvio: solo un filo di luce in basso.
+        Brush.radialGradient(0f to Color(0x14FFFFFF), 1f to Color.Transparent, center = Offset(w * 0.5f, h * 1.1f), radius = w * 0.7f),
     ).forEach { brush ->
         val p = androidx.compose.ui.graphics.Paint()
         brush.applyTo(androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat()), p, 1f)

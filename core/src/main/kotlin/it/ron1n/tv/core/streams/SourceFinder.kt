@@ -52,6 +52,7 @@ class SourceFinder(
     private val manifests = mutableMapOf<String, AddonManifest?>()
     private val manifestLock = Mutex()
     private val vodCache = java.util.concurrent.ConcurrentHashMap<String, List<VodItem>>()
+    @Volatile private var vodCategories: Map<String, String>? = null
     private var series: List<SeriesItem>? = null
     private val vodLock = Mutex()
 
@@ -100,8 +101,26 @@ class SourceFinder(
                     val key = wanted.split(' ').maxByOrNull { it.length }.orEmpty()
                     client.vodMatching { it.name.contains(key, ignoreCase = true) && titleMatches(it.name, wanted, it.year, req.year) }
                 }.also { vodCache[wanted] = it }
-            items.take(3).also { log("IPTV film: ${it.size} abbinati a \"$wanted\"") }.map { item ->
-                Source(client.movieUrl(item), "IPTV", "On Demand", item.name, StreamFactsParser.parse(item.name + " ita"))
+            val categories = vodCategories ?: runCatching { client.vodCategories() }.getOrDefault(emptyMap()).also { vodCategories = it }
+            coroutineScope {
+                items.take(4).also { log("IPTV film: ${it.size} abbinati a \"$wanted\"") }.map { item ->
+                    async {
+                        // Come Nuvio: categoria (qualità), durata, bitrate e peso stimato, contenitore.
+                        val info = client.vodInfo(item.streamId)
+                        val category = item.categoryId?.let { categories[it] }.orEmpty()
+                        val size = if (info?.bitrateKbps != null && info.durationSecs != null) info.bitrateKbps * 1000 / 8 * info.durationSecs else null
+                        val facts = StreamFactsParser.parse("${item.name} $category ita", size)
+                        val detail = listOfNotNull(
+                            item.name,
+                            info?.durationSecs?.let { "%dh %02dm".format(it / 3600, it / 60 % 60) },
+                            info?.bitrateKbps?.let { "%.1f Mbps".format(it / 1000.0) },
+                            item.extension.uppercase(),
+                        ).joinToString(" · ")
+                        Source(client.movieUrl(item), "IPTV", "On Demand" + (if (category.isNotBlank()) " · $category" else ""), detail, facts)
+                    }
+                }.map { it.await() }
+                    // Lo stesso film in più categorie del provider è lo stesso file: una riga sola.
+                    .distinctBy { it.detail }
             }
         } else {
             val shows = vodLock.withLock { series ?: client.series().also { series = it } }
@@ -152,7 +171,7 @@ object VodIndex {
             client.vodMatching { item ->
                 val n = normalizeTitle(item.name)
                 val y = item.year ?: YEAR.findAll(item.name).lastOrNull()?.value?.toIntOrNull()
-                out.write("$n\t${y ?: ""}\t${item.streamId}\t${item.extension}\t${item.name.replace('\t', ' ').replace('\n', ' ')}\n")
+                out.write("$n\t${y ?: ""}\t${item.streamId}\t${item.extension}\t${item.name.replace('\t', ' ').replace('\n', ' ')}\t${item.categoryId.orEmpty()}\n")
                 false
             }
         }
@@ -167,7 +186,7 @@ object VodIndex {
                     if (p.size < 5 || p[0] != wanted) return@mapNotNull null
                     val year = p[1].toIntOrNull()
                     if (wantedYear != null && year != null && kotlin.math.abs(year - wantedYear) > 1) return@mapNotNull null
-                    VodItem(p[2].toLongOrNull() ?: return@mapNotNull null, p[4], p[3], year, null)
+                    VodItem(p[2].toLongOrNull() ?: return@mapNotNull null, p[4], p[3], year, null, p.getOrNull(5)?.ifBlank { null })
                 }
                 .take(5)
                 .toList()

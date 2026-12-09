@@ -145,7 +145,8 @@ fun HomeScreen(
 private fun HeroBackdrop(meta: MetaPreview) {
     val context = LocalContext.current
     val art = meta.background ?: return
-    Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f)) {
+    // Come Nuvio: l'immagine del titolo sta dietro tutta la pagina e sfuma nel nero a sinistra e in basso.
+    Box(Modifier.fillMaxSize()) {
         Crossfade(art, animationSpec = tween(350), label = "hero") { url ->
             AsyncImage(
                 model = ImageRequest.Builder(context).data(url).size(960, 540).build(),
@@ -155,8 +156,8 @@ private fun HeroBackdrop(meta: MetaPreview) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to TvColors.Backdrop, 0.38f to TvColors.Backdrop.copy(alpha = 0.92f), 0.62f to TvColors.Backdrop.copy(alpha = 0.25f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to TvColors.Backdrop)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF2000000), 0.4f to Color(0xB3000000), 0.7f to Color(0x33000000), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.62f to Color(0xB3000000), 1f to Color(0xF2000000))))
     }
 }
 

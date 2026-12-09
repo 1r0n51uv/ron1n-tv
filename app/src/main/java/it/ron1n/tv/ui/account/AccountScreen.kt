@@ -113,7 +113,7 @@ private fun SignedOut(onSignIn: () -> Unit) {
         "Libreria, Continua a guardare e progressi arrivano dal tuo account Nuvio, lo stesso dell'app sul telefono.",
         style = TvType.Body.copy(color = TvColors.TextSecondary),
     )
-    PlatterButton("Accedi con il telefono", onSignIn)
+    PlatterButton("Accedi con il telefono", onSignIn, autoFocus = false)
 }
 
 @Composable
@@ -127,7 +127,7 @@ private fun SignedIn(email: String?, registered: Boolean?, onSignOut: () -> Unit
         },
         style = TvType.Body.copy(color = TvColors.TextSecondary),
     )
-    PlatterButton("Esci", onSignOut)
+    PlatterButton("Esci", onSignOut, autoFocus = false)
 }
 
 @Composable

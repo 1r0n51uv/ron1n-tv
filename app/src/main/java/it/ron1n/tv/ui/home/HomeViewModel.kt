@@ -36,9 +36,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 // Prima le righe personali (se c'è l'account), poi i cataloghi degli addon.
                 val personal = async { if (signedIn) graph.personalRows.load() else emptyList() }
                 val sport = async { runCatching { graph.sports.upcoming(graph.teams.value.split(",")) }.getOrDefault(emptyList()).take(12) }
-                val catalogs = graph.homeCatalogs.catalogs(graph.homeAddonUrls())
-                val rows = graph.homeCatalogs.rows(catalogs)
-                val mine = personal.await()
+                // All'accensione la rete può non essere ancora pronta: si riprova da soli (fino a ~1 minuto)
+                // tenendo l'indicatore di caricamento, senza mostrare "non raggiungibile" se poi arriva.
+                var rows = emptyList<it.ron1n.tv.core.addons.CatalogRow>()
+                for (attempt in 0 until 6) {
+                    rows = runCatching { graph.homeCatalogs.rows(graph.homeCatalogs.catalogs(graph.homeAddonUrls())) }.getOrDefault(emptyList())
+                    if (rows.isNotEmpty()) break
+                    kotlinx.coroutines.delay(2_000L shl attempt.coerceAtMost(4))
+                }
+                var mine = personal.await()
+                if (signedIn && mine.isEmpty()) mine = runCatching { graph.personalRows.load() }.getOrDefault(emptyList())
                 _ui.value = HomeUi(loading = false, signedIn = signedIn, catalogRows = mine + rows, personalCount = mine.size, matches = sport.await())
             } }
         }

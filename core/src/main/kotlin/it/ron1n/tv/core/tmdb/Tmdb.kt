@@ -1,6 +1,8 @@
 package it.ron1n.tv.core.tmdb
 
+import it.ron1n.tv.core.addons.CastMember
 import it.ron1n.tv.core.addons.MetaDetail
+import it.ron1n.tv.core.addons.MetaExtras
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -49,7 +51,11 @@ class TmdbClient(
         val found = get<FindDto>("/find/${meta.id}", "external_source" to "imdb_id")
         val isTv = meta.type == "series"
         val tmdbId = (if (isTv) found.tvResults.firstOrNull()?.id else found.movieResults.firstOrNull()?.id) ?: return@coroutineScope null
-        val details = get<DetailsDto>(if (isTv) "/tv/$tmdbId" else "/movie/$tmdbId")
+        val details = get<DetailsDto>(if (isTv) "/tv/$tmdbId" else "/movie/$tmdbId", "append_to_response" to "credits")
+        // Il cast con le foto, come Nuvio, quando l'addon dà solo i nomi.
+        val castWithPhotos = details.credits?.cast.orEmpty().take(15).map { c ->
+            CastMember(name = c.name, character = c.character?.ifBlank { null }, photo = c.profilePath?.let { "https://image.tmdb.org/t/p/w185$it" })
+        }
         val seasons = if (isTv) meta.seasons.filter { it > 0 }.take(30).map { n ->
             async { runCatching { n to get<SeasonDto>("/tv/$tmdbId/season/$n") }.getOrNull() }
         }.mapNotNull { it.await() }.toMap() else emptyMap()
@@ -57,6 +63,8 @@ class TmdbClient(
             name = (details.title ?: details.name)?.ifBlank { null } ?: meta.name,
             description = details.overview?.ifBlank { null } ?: meta.description,
             genres = details.genres.map { it.name }.ifEmpty { meta.genres },
+            appExtras = if (meta.appExtras?.cast.orEmpty().any { it.photo != null } || castWithPhotos.isEmpty()) meta.appExtras
+                else (meta.appExtras ?: MetaExtras()).copy(cast = castWithPhotos),
             videos = meta.videos.map { v ->
                 val ep = seasons[v.season]?.episodes?.firstOrNull { it.episodeNumber == v.episode } ?: return@map v
                 v.copy(
@@ -98,6 +106,17 @@ private data class DetailsDto(
     val name: String? = null,
     val overview: String? = null,
     val genres: List<GenreDto> = emptyList(),
+    val credits: CreditsDto? = null,
+)
+
+@Serializable
+private data class CreditsDto(val cast: List<CastDto> = emptyList())
+
+@Serializable
+private data class CastDto(
+    val name: String = "",
+    val character: String? = null,
+    @SerialName("profile_path") val profilePath: String? = null,
 )
 
 @Serializable

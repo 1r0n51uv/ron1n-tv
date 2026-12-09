@@ -23,8 +23,8 @@ android {
         applicationId = "it.ron1n.tv"
         minSdk = 30
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.5.1"
         // La TV usa solo armeabi-v7a (Fire OS 8 a 32 bit): niente altre librerie native nell'APK.
         ndk { abiFilters += listOf("armeabi-v7a") }
 

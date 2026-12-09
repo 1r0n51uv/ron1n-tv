@@ -107,6 +107,7 @@ class XtreamClient(
                     var name = ""
                     var ext = "mp4"
                     var year: Int? = null
+                    var category: String? = null
                     reader.beginObject()
                     while (reader.hasNext()) {
                         when (reader.nextName()) {
@@ -114,11 +115,12 @@ class XtreamClient(
                             "name" -> name = readScalar(reader).orEmpty().trim()
                             "container_extension" -> ext = readScalar(reader)?.ifBlank { null } ?: "mp4"
                             "year" -> year = readScalar(reader)?.toIntOrNull()
+                            "category_id" -> category = readScalar(reader)
                             else -> reader.skipValue()
                         }
                     }
                     reader.endObject()
-                    val item = VodItem(id ?: continue, name, ext, year, null)
+                    val item = VodItem(id ?: continue, name, ext, year, null, category)
                     if (keep(item)) out += item
                 }
                 reader.endArray()
@@ -133,6 +135,17 @@ class XtreamClient(
         com.google.gson.stream.JsonToken.BOOLEAN -> reader.nextBoolean().toString()
         else -> { reader.skipValue(); null }
     }
+
+    suspend fun vodInfo(streamId: Long): VodInfo? = runCatching {
+        val root = json.parseToJsonElement(api("get_vod_info", "vod_id" to streamId.toString())) as? kotlinx.serialization.json.JsonObject
+        val info = root?.get("info") as? kotlinx.serialization.json.JsonObject ?: return@runCatching null
+        VodInfo(info["duration_secs"].text().toLongOrNull(), info["bitrate"].text().toLongOrNull())
+    }.getOrNull()
+
+    /** Le categorie dei film (id → nome): il nome dice spesso la qualità ("4K", "FHD"). */
+    suspend fun vodCategories(): Map<String, String> =
+        json.decodeFromString<List<CategoryDto>>(api("get_vod_categories"))
+            .associate { it.categoryId.text() to it.categoryName.orEmpty().trim() }
 
     /** Le serie del provider (solo come fonte al Play). */
     suspend fun series(): List<SeriesItem> =
@@ -208,7 +221,10 @@ class XtreamClient(
         value?.let { runCatching { String(Base64.getMimeDecoder().decode(it), Charsets.UTF_8) }.getOrDefault(it) }?.trim().orEmpty()
 }
 
-data class VodItem(val streamId: Long, val name: String, val extension: String, val year: Int?, val tmdb: String?)
+data class VodItem(val streamId: Long, val name: String, val extension: String, val year: Int?, val tmdb: String?, val categoryId: String? = null)
+
+/** Dati di un film del provider: durata e bitrate (per stimare il peso). */
+data class VodInfo(val durationSecs: Long?, val bitrateKbps: Long?)
 data class SeriesItem(val seriesId: Long, val name: String, val year: Int?, val tmdb: String?)
 data class VodEpisode(val id: Long, val season: Int, val episode: Int, val title: String, val extension: String)
 

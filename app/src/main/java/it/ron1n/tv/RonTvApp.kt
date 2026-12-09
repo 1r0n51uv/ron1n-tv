@@ -90,7 +90,7 @@ class AppGraph(private val context: Context) {
     }
     val sourceFinder = it.ron1n.tv.core.streams.SourceFinder(
         addonClient, ::homeAddonUrls, { xtream },
-        vodIndexFile = context.filesDir.resolve("vod-index.tsv"),
+        vodIndexFile = context.filesDir.resolve("vod-index-v2.tsv"),
         log = { android.util.Log.i("ron1n-fonti", it) },
         extraSources = { req -> if (account.session.value != null) pluginSources.find(req) else emptyList() },
     )
@@ -113,7 +113,7 @@ class AppGraph(private val context: Context) {
     /** Indice del catalogo film del provider: si ricostruisce in sottofondo una volta al giorno. */
     fun refreshVodIndex() {
         val client = xtream ?: return
-        val file = context.filesDir.resolve("vod-index.tsv")
+        val file = context.filesDir.resolve("vod-index-v2.tsv")
         if (file.exists() && System.currentTimeMillis() - file.lastModified() < 24 * 3_600_000) return
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { it.ron1n.tv.core.streams.VodIndex.build(client, file) }
@@ -256,6 +256,9 @@ class AppGraph(private val context: Context) {
         extraPluginRepos.value = list
         pluginSources.invalidate()
     }
+
+    fun rememberedSource(contentId: String): String? = prefs.getString("src:$contentId", null)
+    fun rememberSource(contentId: String, key: String) { prefs.edit().putString("src:$contentId", key).apply() }
 
     val configServer by lazy { it.ron1n.tv.server.ConfigServer(this) }
     val deviceIp: String? get() = it.ron1n.tv.server.deviceIpAddress()

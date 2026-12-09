@@ -53,6 +53,11 @@ import androidx.tv.material3.Text
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
 import it.ron1n.tv.ui.theme.TabIcons
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import it.ron1n.tv.ui.detail.DetailScreen
 import it.ron1n.tv.graph
 import it.ron1n.tv.ui.live.LiveLookup
@@ -242,6 +247,9 @@ val TabBarSpace = 84.dp
 private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: FocusRequester, down: FocusRequester, requesters: Map<TopTab, FocusRequester>) {
     var barFocused by remember { mutableStateOf(false) }
     var focusedTab by remember { mutableStateOf<TopTab?>(null) }
+    var movingTo by remember { mutableStateOf<TopTab?>(null) }
+    // La scheda aperta letta al momento dell'evento, non quella della composizione precedente.
+    val currentSelected = androidx.compose.runtime.rememberUpdatedState(selected)
 
     val bounds = remember { mutableStateMapOf<TopTab, Pair<Float, Float>>() }
     val target = if (barFocused) focusedTab ?: selected else selected
@@ -276,24 +284,36 @@ private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: Focu
                         tab = item,
                         onPlatter = item == target,
                         dark = barFocused && item == target,
-                        // Come su tvOS, la scheda si apre appena riceve il fuoco.
+                        // Il fuoco che arriva nella barra da solo o salendo dal contenuto va sulla scheda aperta:
+                        // le schede si cambiano solo con Sinistra/Destra dentro la barra (sotto).
                         onFocused = {
                             focusedTab = item
-                            if (DpadSignal.pressedRecently() && DpadSignal.dx != 0) {
-                                onSelect(item)
-                            } else if (item != selected) {
-                                // Il fuoco è arrivato qui da solo o salendo dal contenuto: come su tvOS non si
-                                // cambia pagina, si va sulla scheda aperta. Le schede si aprono solo con Sinistra/Destra.
-                                runCatching { requesters.getValue(selected).requestFocus() }
+                            // Lo spostamento l'abbiamo fatto noi (Sinistra/Destra): va bene così.
+                            if (item == movingTo) {
+                                movingTo = null
+                            } else if (item != currentSelected.value) {
+                                runCatching { requesters.getValue(currentSelected.value).requestFocus() }
                             }
                         },
                         modifier = Modifier
                             .onPlaced { bounds[item] = it.positionInParent().x to it.size.width.toFloat() }
                             .focusRequester(requesters.getValue(item))
-                            // La barra è circolare: Destra su Impostazioni torna a Home, Sinistra su Home va a Impostazioni.
-                            .focusProperties {
-                                if (item == TopTab.entries.last()) this.right = requesters.getValue(TopTab.entries.first())
-                                if (item == TopTab.entries.first()) this.left = requesters.getValue(TopTab.entries.last())
+                            // Sinistra/Destra sulle schede: apre la scheda accanto, circolare (Destra su Impostazioni
+                            // torna a Home, Sinistra su Home va a Impostazioni). Gestito qui, non dalla ricerca del fuoco.
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                val step = when (e.key) {
+                                    Key.DirectionRight -> 1
+                                    Key.DirectionLeft -> -1
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                                val all = TopTab.entries
+                                val next = all[(all.indexOf(item) + step + all.size) % all.size]
+                                movingTo = next
+                                onSelect(next)
+                                focusedTab = next
+                                runCatching { requesters.getValue(next).requestFocus() }
+                                true
                             },
                     )
                 }

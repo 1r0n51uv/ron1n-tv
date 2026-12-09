@@ -7,5 +7,5 @@
         <item name="android:navigationBarColor">@color/backdrop</item>
         <item name="android:windowNoTitle">true</item>
     </style>
-    <color name="backdrop">#FF0F0F10</color>
+    <color name="backdrop">#FF000000</color>
 </resources>

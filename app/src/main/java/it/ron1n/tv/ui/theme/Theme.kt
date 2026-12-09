@@ -15,7 +15,7 @@ import it.ron1n.tv.R
 
 /** I colori del kit Apple tvOS UI (scuro), come in c0n50le. Nessun rosso. */
 object TvColors {
-    val Backdrop = Color(0xFF0F0F10)
+    val Backdrop = Color(0xFF000000)
     val Text = Color(0xFFFFFFFF)
     val TextSecondary = Color(0x99FFFFFF)
     val TextTertiary = Color(0x59FFFFFF)

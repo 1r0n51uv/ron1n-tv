@@ -143,6 +143,16 @@ class NuvioClient(
         post(PUSH_WATCH_PROGRESS, params, accessToken)
     }
 
+    /** Toglie avanzamenti dall'account (RPC sync_delete_watch_progress). */
+    suspend fun forgetWatchProgress(accessToken: String, keys: List<String>, originClientId: String, profileId: Int = 1) {
+        val params = buildJsonObject {
+            put("p_keys", kotlinx.serialization.json.buildJsonArray { keys.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            put("p_profile_id", profileId)
+            put("p_origin_client_id", originClientId)
+        }
+        post(DELETE_WATCH_PROGRESS, params, accessToken)
+    }
+
     /** La libreria del profilo, a pagine. */
     suspend fun library(accessToken: String, profileId: Int = 1, pageSize: Int = 200, maxItems: Int = 1000): List<LibraryEntry> {
         val all = mutableListOf<LibraryEntry>()
@@ -195,6 +205,7 @@ class NuvioClient(
         const val PULL_WATCH_PROGRESS = "/rest/v1/rpc/sync_pull_watch_progress"
         const val PULL_LIBRARY = "/rest/v1/rpc/sync_pull_library"
         const val PUSH_WATCH_PROGRESS = "/rest/v1/rpc/sync_push_watch_progress"
+        const val DELETE_WATCH_PROGRESS = "/rest/v1/rpc/sync_delete_watch_progress"
 
         private val JSON_MEDIA = "application/json".toMediaType()
 

@@ -144,7 +144,9 @@ class PlayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun save(target: PlayTarget, positionMs: Long, durationMs: Long) {
-        if (durationMs <= 0 || positionMs < 5_000) return
+        // Si salva solo se si è guardato davvero (almeno 30 s oltre il punto di partenza): un'apertura
+        // per sbaglio non deve spostare Continua a guardare.
+        if (durationMs <= 0 || positionMs < target.resumeMs + 30_000) return
         val r = target.request
         graph.saveProgress(
             WatchProgressEntry(

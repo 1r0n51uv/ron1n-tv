@@ -108,6 +108,10 @@ class AppGraph(private val context: Context) {
         }.map { it.await() }.flatten().distinct()
     }
 
+    suspend fun forgetProgress(key: String): Boolean = runCatching {
+        account.withToken { client.forgetWatchProgress(it, listOf(key), installationId()) } != null
+    }.getOrDefault(false)
+
     /** Salva l'avanzamento sull'account (in silenzio se non c'è login o la rete manca). */
     fun saveProgress(entry: it.ron1n.tv.core.nuvio.WatchProgressEntry) {
         if (!config.isConfigured || account.session.value == null) return

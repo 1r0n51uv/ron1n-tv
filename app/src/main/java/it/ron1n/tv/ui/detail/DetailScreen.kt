@@ -118,8 +118,12 @@ fun DetailScreen(preview: MetaPreview, onBack: () -> Unit, onPlay: (PlayTarget) 
         )
     }
     // Riproduci: film, o il primo episodio; Riprendi: dove eri rimasto.
+    // Se l'episodio da riprendere non è nell'elenco dell'addon (numerazioni diverse), si usa quello salvato.
+    val savedEp = if (isSeries && resumeEp == null && preview.season != null && preview.episode != null)
+        MetaVideo(season = preview.season, episode = preview.episode, name = preview.episodeTitle) else null
     val playTarget = when {
         preview.resumeMs != null && (!isSeries || resumeEp != null) -> target(resumeEp, preview.resumeMs ?: 0)
+        preview.resumeMs != null && savedEp != null -> target(savedEp, preview.resumeMs ?: 0)
         isSeries -> target(episodes.firstOrNull(), 0)
         else -> target(null, 0)
     }

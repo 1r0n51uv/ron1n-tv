@@ -170,7 +170,8 @@ fun RonTvRoot() {
         }
         live?.let { (list, i) -> LivePlayer(channels = list, startIndex = i, catchupUrl = catchup, onClose = { live = null; catchup = null }) }
         detail?.let { meta ->
-            DetailScreen(preview = meta, onBack = { detail = null }, onPlay = { playing = it })
+            // Col player aperto la scheda non c'è: il fuoco resta tutto al player.
+            if (playing == null) DetailScreen(preview = meta, onBack = { detail = null }, onPlay = { playing = it })
         }
         playing?.let { t ->
             // key: ogni episodio è un player nuovo (il prossimo episodio sostituisce il precedente).

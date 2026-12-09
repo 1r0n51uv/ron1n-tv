@@ -24,6 +24,7 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
             session.method == Method.POST && session.uri == "/iptv" -> saveIptv(session)
             session.method == Method.POST && session.uri == "/extra" -> saveExtra(session)
             session.method == Method.POST && session.uri == "/nuvio" -> saveNuvio(session)
+            session.method == Method.POST && session.uri == "/progress/forget" -> forgetProgress(session)
             session.method == Method.GET && (session.uri == "/" || session.uri == "/index.html") -> page(null)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Non trovato")
         }
@@ -55,6 +56,15 @@ class ConfigServer(private val graph: AppGraph) : NanoHTTPD(CONFIG_PORT) {
         if (!url.startsWith("https://") || key.length < 20) return page("Indirizzo o chiave Nuvio non validi.")
         graph.saveNuvio(url, key)
         return page("Salvato. Account Nuvio pronto.")
+    }
+
+    /** Toglie un avanzamento salvato per sbaglio (chiave come "tt…_s1e1"). */
+    private fun forgetProgress(session: IHTTPSession): Response {
+        session.parseBody(HashMap())
+        val key = session.parameters["key"]?.firstOrNull().orEmpty().trim()
+        if (key.isEmpty()) return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "chiave mancante")
+        val ok = kotlinx.coroutines.runBlocking { graph.forgetProgress(key) }
+        return newFixedLengthResponse(if (ok) Response.Status.OK else Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, if (ok) "tolto" else "errore")
     }
 
     private fun saveExtra(session: IHTTPSession): Response {

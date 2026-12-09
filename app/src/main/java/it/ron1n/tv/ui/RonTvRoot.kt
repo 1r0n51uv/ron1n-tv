@@ -90,6 +90,9 @@ fun RonTvRoot() {
     var live by remember { mutableStateOf<Pair<List<LiveChannel>, Int>?>(null) }
     val tabsVisible = !(tab == TopTab.Home && scrolled) && detail == null && live == null
     val homeTabFocus = remember { FocusRequester() }
+    // Una richiesta di fuoco per scheda: se il fuoco rientra nella barra (anche perché è sparito il
+    // controllo che lo aveva), va sulla scheda aperta, non su Home, così la pagina non cambia da sola.
+    val tabRequesters = remember { TopTab.entries.associateWith { if (it == TopTab.Home) homeTabFocus else FocusRequester() } }
     // Dove va il fuoco premendo Giù dalla barra: la barra galleggia sopra il contenuto, quindi la ricerca
     // geometrica non basta e lo diciamo noi.
     val homeEntry = remember { FocusRequester() }
@@ -123,7 +126,11 @@ fun RonTvRoot() {
                             TopTab.Movies -> CalmPlaceholder("I film arrivano nei prossimi passi.")
                             TopTab.Series -> CalmPlaceholder("Le serie arrivano nei prossimi passi.")
                             TopTab.Live -> LiveScreen(entry = liveEntry, onPlay = { list, i -> live = list to i })
-                            else -> SearchScreen(entry = searchEntry, onOpen = { meta, from -> returnFocus = from; detail = meta })
+                            else -> SearchScreen(
+                                entry = searchEntry,
+                                onOpen = { meta, from -> returnFocus = from; detail = meta },
+                                onExitUp = { runCatching { tabRequesters.getValue(TopTab.Search).requestFocus() } },
+                            )
                         }
                     }
                 }
@@ -160,6 +167,7 @@ fun RonTvRoot() {
                 selected = tab,
                 onSelect = { tab = it },
                 homeFocus = homeTabFocus,
+                requesters = tabRequesters,
                 down = when (tab) {
                     TopTab.Home -> homeEntry
                     TopTab.Settings -> settingsEntry
@@ -181,12 +189,10 @@ val TabBarSpace = 84.dp
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: FocusRequester, down: FocusRequester) {
+private fun TabBar(selected: TopTab, onSelect: (TopTab) -> Unit, homeFocus: FocusRequester, down: FocusRequester, requesters: Map<TopTab, FocusRequester>) {
     var barFocused by remember { mutableStateOf(false) }
     var focusedTab by remember { mutableStateOf<TopTab?>(null) }
-    // Una richiesta di fuoco per scheda: se il fuoco rientra nella barra (anche perché è sparito il
-    // controllo che lo aveva), va sulla scheda aperta, non su Home, così la pagina non cambia da sola.
-    val requesters = remember { TopTab.entries.associateWith { if (it == TopTab.Home) homeFocus else FocusRequester() } }
+
     val bounds = remember { mutableStateMapOf<TopTab, Pair<Float, Float>>() }
     val target = if (barFocused) focusedTab ?: selected else selected
     val spec = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)

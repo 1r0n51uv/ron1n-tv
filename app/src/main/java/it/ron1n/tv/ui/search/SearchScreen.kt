@@ -28,6 +28,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import it.ron1n.tv.ui.theme.glass
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -85,9 +92,10 @@ class SearchViewModel(app: Application) : AndroidViewModel(app) {
 
 /** Cerca: campo di testo con la tastiera di sistema di Fire OS; risultati dagli addon, una riga per catalogo. */
 @Composable
-fun SearchScreen(entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) -> Unit, vm: SearchViewModel = viewModel()) {
+fun SearchScreen(entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) -> Unit, onExitUp: () -> Unit, vm: SearchViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 48.dp),
@@ -106,7 +114,19 @@ fun SearchScreen(entry: FocusRequester, onOpen: (MetaPreview, FocusRequester) ->
                     cursorBrush = SolidColor(TvColors.Text),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(entry),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(entry)
+                        // Il campo di testo si tiene Su e Giù per il cursore: li giriamo alla navigazione,
+                        // così Su torna alla barra in alto e Giù va ai risultati.
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.DirectionUp -> { keyboard?.hide(); onExitUp(); true }
+                                Key.DirectionDown -> { keyboard?.hide(); focusManager.moveFocus(FocusDirection.Down) }
+                                else -> false
+                            }
+                        },
                     decorationBox = { field ->
                         Box(
                             Modifier

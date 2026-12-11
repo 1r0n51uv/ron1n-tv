@@ -1180,7 +1180,9 @@ fun ContinueWatchingOptionsDialog(
         subtitle = stringResource(R.string.cw_dialog_subtitle)
     ) {
         Column(
-            modifier = if (download == null) Modifier else Modifier.verticalScroll(rememberScrollState()),
+            // ron1n-tv: margine sopra e sotto, così il bordo di focus della prima e dell'ultima voce non viene tagliato.
+            modifier = (if (download == null) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
         ) {
             Button(
@@ -1227,7 +1229,7 @@ fun ContinueWatchingOptionsDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Not today (back on Home tomorrow)")
+                    Text("Non oggi (torna in Home domani)")
                 }
             }
 
@@ -1254,6 +1256,24 @@ fun ContinueWatchingOptionsDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.cw_action_start_from_beginning))
+                }
+            }
+
+            // ron1n-tv: un episodio (o film) iniziato torna non visto: si cancella l'avanzamento.
+            if (item is ContinueWatchingItem.InProgress) {
+                val ronContext = androidx.compose.ui.platform.LocalContext.current
+                Button(
+                    onClick = {
+                        com.nuvio.tv.RonMarkUnwatched.run(ronContext, item.progress.contentId, item.progress.season, item.progress.episode)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        contentColor = NuvioTheme.colors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Segna come non visto")
                 }
             }
 

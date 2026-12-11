@@ -213,7 +213,11 @@ class CalendarRepository @Inject constructor(
             // change all the time without anything new in the guide.
             kotlinx.coroutines.flow.combine(liveRepo.guideContentChanges, liveRepo.channels, liveRepo.guideGeneration) { content, c, g -> Triple(content, c.size, g) }
                 .distinctUntilChanged()
-                .drop(1).debounce(15_000).collect { matchGuide() }
+                .drop(1).debounce(15_000).collect {
+                    // ron1n-tv: si ricostruisce tutto (dalla cache), così le serie che si trovano
+                    // solo in guida (MasterChef Italia) compaiono anche quando la guida arriva dopo.
+                    runCatching { build(fetch = false) }.onFailure { if (it is CancellationException) throw it; matchGuide() }
+                }
         }
     }
 
@@ -465,9 +469,15 @@ class CalendarRepository @Inject constructor(
                 // più corto o diverso ("MasterChef" invece di "MasterChef Italia").
                 val query = name.split(' ').firstOrNull { it.length >= 5 } ?: name
                 val hits = try {
-                    liveRepo.searchAirings(query, channelKeys, nowMs - 2 * CalendarSources.HOUR, nowMs + 7 * CalendarSources.DAY, 200)
+                    liveRepo.searchAirings(query, channelKeys, nowMs - 8 * CalendarSources.DAY, nowMs + 7 * CalendarSources.DAY, 400)
                 } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
-                val matching = hits.filter { (_, pr) -> pr.stopMs > nowMs && ronSameShow(pr.title, name) }
+                val sameShow = hits.filter { (_, pr) -> ronSameShow(pr.title, name) }
+                // Solo le puntate nuove, non le repliche (vedi ronFirstAirings).
+                val firstAirs = ronFirstAirings(sameShow.map { it.second })
+                val matching = sameShow.filter { (_, pr) -> pr.stopMs > nowMs && pr.startMs in firstAirs }
+                android.util.Log.i("RonGuide", "$name: " + sameShow.distinctBy { it.second.startMs }.joinToString(" | ") { (k, pr) ->
+                    "${java.text.SimpleDateFormat("EEE dd HH:mm", java.util.Locale.ITALY).format(java.util.Date(pr.startMs))} $k [${pr.title}] ep=${pr.episode}${if (pr.startMs in firstAirs) " NUOVA" else ""}"
+                })
                 val p = matching.minByOrNull { it.second.startMs }?.second ?: continue
                 // Il canale (o i canali) che la trasmettono a quell'ora: la scheda resta su questa
                 // messa in onda (in diretta adesso o la prossima), senza riabbinarla ad altre.
@@ -1826,6 +1836,40 @@ private fun ronSameShow(guideTitle: String, show: String): Boolean {
     val bad = listOf("junior", "allstars", "celebrity", "kids")
     if (bad.any { it in g && it !in w }) return false
     return g.startsWith(w) || (g.length >= 6 && w.startsWith(g))
+}
+
+/**
+ * ron1n-tv: le messe in onda che sono puntate nuove (le ore d'inizio), non repliche.
+ * - Se la guida segna le prime visioni ("(New)", "prima visione", "1a TV"), solo quelle.
+ * - Altrimenti solo la prima serata (inizio tra le 20 e le 22:30), e se la guida scrive gli
+ *   episodi, solo la prima volta che va in onda un episodio più avanti di tutti quelli già andati.
+ */
+private fun ronFirstAirings(all: List<EpgProgram>): Set<Long> {
+    val sorted = all.distinctBy { it.startMs }.sortedBy { it.startMs }
+    fun marked(p: EpgProgram): Boolean {
+        val t = (p.title + " " + (p.episode ?: "")).lowercase()
+        return "(new)" in t || "prima visione" in t || Regex("\\b1\\s*[a^ª°]\\s*tv\\b").containsMatchIn(t)
+    }
+    if (sorted.any(::marked)) return sorted.filter(::marked).map { it.startMs }.toSet()
+    val zone = ZoneId.systemDefault()
+    fun primeTime(p: EpgProgram): Boolean {
+        val t = Instant.ofEpochMilli(p.startMs).atZone(zone).toLocalTime()
+        return t.hour in 20..21 || (t.hour == 22 && t.minute <= 30)
+    }
+    val out = HashSet<Long>()
+    var best = -1
+    for (p in sorted) {
+        val ep = ronEpisodeOf(p.episode)?.let { (s, e) -> s * 10_000 + e }
+        if (ep == null) {
+            if (primeTime(p)) out += p.startMs
+            continue
+        }
+        if (ep > best) {
+            best = ep
+            if (primeTime(p)) out += p.startMs
+        }
+    }
+    return out
 }
 
 /** ron1n-tv: stagione ed episodio scritti nella guida, se ci sono. */

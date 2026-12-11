@@ -549,16 +549,30 @@ class StreamRepositoryImpl @Inject constructor(
         }
     }.ronTorrentFilter()
 
+    // ron1n-tv: le fonti senza "binge group" (AnimeUnity e simili) ne ricevono uno con addon e
+    // nome della fonte, così Nuvio ricorda la fonte usata per la serie e riparte da quella
+    // (episodio successivo e ripresa da Continua a guardare) invece di sceglierne un'altra.
+    private fun com.nuvio.tv.domain.model.Stream.ronWithSourceGroup(): com.nuvio.tv.domain.model.Stream {
+        if (!behaviorHints?.bingeGroup.isNullOrBlank()) return this
+        val source = name?.lineSequence()?.firstOrNull().orEmpty()
+            .replace(Regex("(?i)\\b(\\d{3,4}p|[248]k|uhd|fhd|hd|sd|hdr\\d*|dv|ita|eng|sub)\\b"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().lowercase()
+        val group = "ron1n-source|$addonName|$source"
+        val hints = behaviorHints?.copy(bingeGroup = group)
+            ?: com.nuvio.tv.domain.model.StreamBehaviorHints(notWebReady = null, bingeGroup = group, countryWhitelist = null, proxyHeaders = null)
+        return copy(behaviorHints = hints)
+    }
+
     // ron1n-tv: con le fonti torrent spente (Impostazioni rapide) i torrent non compaiono tra le fonti.
     private fun Flow<NetworkResult<List<AddonStreams>>>.ronTorrentFilter(): Flow<NetworkResult<List<AddonStreams>>> =
         kotlinx.coroutines.flow.flow {
             collect { r ->
                 val on = runCatching { ronTorrentSettings.settings.first().p2pEnabled }.getOrDefault(true)
                 emit(
-                    if (on || r !is NetworkResult.Success) r
+                    if (r !is NetworkResult.Success) r
                     else NetworkResult.Success(r.data.mapNotNull { g ->
-                        val kept = g.streams.filterNot { it.isTorrent() }
-                        if (kept.isEmpty() && g.streams.isNotEmpty()) null else g.copy(streams = kept)
+                        val kept = if (on) g.streams else g.streams.filterNot { it.isTorrent() }
+                        if (kept.isEmpty() && g.streams.isNotEmpty()) null else g.copy(streams = kept.map { it.ronWithSourceGroup() })
                     })
                 )
             }

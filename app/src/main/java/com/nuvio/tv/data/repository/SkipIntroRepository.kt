@@ -101,6 +101,7 @@ class SkipIntroRepository @Inject constructor(
         // ron1n-tv: senza Simkl, l'anime si trova con ARM e l'episodio assoluto da TMDB.
         val ronMal = if (simklIds?.mal == null) RonAnimeIds.malEpisode(imdbId, season, episode) else null
         val malId = simklIds?.mal ?: ronMal?.first
+        android.util.Log.i("RonSkip", "imdb=$imdbId S${season}E$episode simkl=${simklIds?.mal} arm=$ronMal")
         val anilistId = simklIds?.anilist
 
         // Remap the TVDB episode number to the anime-entry-local episode number.
@@ -255,6 +256,7 @@ class SkipIntroRepository @Inject constructor(
         return try {
             val types = listOf("op", "ed", "recap", "mixed-op", "mixed-ed")
             val response = aniSkipApi.getSkipTimes(malId, episode, types)
+            android.util.Log.i("RonSkip", "AniSkip MAL $malId ep $episode → ${response.code()} ${response.body()?.results?.joinToString { "${it.skipType} ${it.interval.startTime}-${it.interval.endTime}" }}")
             if (response.isSuccessful && response.body()?.found == true) {
                 response.body()!!.results?.map { result ->
                     SkipInterval(

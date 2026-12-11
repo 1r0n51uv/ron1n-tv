@@ -43,7 +43,8 @@ internal object RonAnimeIds {
             }
             if (list.isEmpty()) return@runCatching null
             val before = list.filter { it.first in 1 until season }.sumOf { it.second }
-            mal to (before + episode)
+            // TMDB per alcune serie (One Piece) numera già in assoluto: S22E1089.
+            mal to (if (episode > before) episode else before + episode)
         }.getOrNull()
     }
 

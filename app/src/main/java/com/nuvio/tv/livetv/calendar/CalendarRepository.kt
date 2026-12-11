@@ -478,11 +478,30 @@ class CalendarRepository @Inject constructor(
                 android.util.Log.i("RonGuide", "$name: " + sameShow.distinctBy { it.second.startMs }.joinToString(" | ") { (k, pr) ->
                     "${java.text.SimpleDateFormat("EEE dd HH:mm", java.util.Locale.ITALY).format(java.util.Date(pr.startMs))} $k [${pr.title}] ep=${pr.episode}${if (pr.startMs in firstAirs) " NUOVA" else ""}"
                 })
-                val p = matching.minByOrNull { it.second.startMs }?.second ?: continue
+                // La prossima puntata nuova in guida; se la guida non arriva così lontano, la si
+                // prevede: stesso giorno e ora dell'ultima puntata nuova, una settimana dopo.
+                var predicted = false
+                val slot: List<Pair<String, EpgProgram>> = matching.minByOrNull { it.second.startMs }?.let { first ->
+                    matching.filter { it.second.startMs == first.second.startMs }
+                } ?: run {
+                    val zone = ZoneId.systemDefault()
+                    val past = sameShow.filter { (_, pr) -> pr.startMs in firstAirs && pr.startMs <= nowMs }
+                    val lastDay = past.maxOfOrNull { Instant.ofEpochMilli(it.second.startMs).atZone(zone).toLocalDate() } ?: return@run emptyList()
+                    val seed = past.filter { Instant.ofEpochMilli(it.second.startMs).atZone(zone).toLocalDate() == lastDay }
+                        .minByOrNull { it.second.startMs } ?: return@run emptyList()
+                    var shift = 7 * CalendarSources.DAY
+                    while (seed.second.stopMs + shift <= nowMs) shift += 7 * CalendarSources.DAY
+                    if (seed.second.startMs + shift > nowMs + 8 * CalendarSources.DAY) return@run emptyList()
+                    predicted = true
+                    past.filter { it.second.startMs == seed.second.startMs }.map { (k, pr) ->
+                        k to pr.copy(startMs = pr.startMs + shift, stopMs = pr.stopMs + shift, title = pr.title.replace("1^TV", "").trim())
+                    }
+                }
+                val p = slot.firstOrNull()?.second ?: continue
                 // Il canale (o i canali) che la trasmettono a quell'ora: la scheda resta su questa
                 // messa in onda (in diretta adesso o la prossima), senza riabbinarla ad altre.
                 val byKey = liveRepo.channels.value.associateBy { it.key }
-                val ronHits = matching.filter { it.second.startMs == p.startMs }.mapNotNull { (key, pr) ->
+                val ronHits = slot.mapNotNull { (key, pr) ->
                     byKey[key]?.let { ch -> CalendarGuideHit(ch.key, ch.name, ch.logo, pr.startMs, pr.stopMs, pr.title) }
                 }.distinctBy { it.channelKey }
                 // Stagione ed episodio dalla guida ("S16E5", "S16 Ep5", XMLTV "15.4."), altrimenti
@@ -493,7 +512,7 @@ class CalendarRepository @Inject constructor(
                     key = "guide|$id|${p.startMs}",
                     season = gs,
                     episode = ge,
-                    episodeTitle = "Nuova puntata",
+                    episodeTitle = if (predicted) "Nuova puntata (prevista)" else "Nuova puntata",
                     kind = CalendarKind.EPISODE,
                     contentId = id,
                     type = "series",

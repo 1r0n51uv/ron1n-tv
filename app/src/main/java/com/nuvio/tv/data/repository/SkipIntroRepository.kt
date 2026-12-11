@@ -98,7 +98,9 @@ class SkipIntroRepository @Inject constructor(
         // Resolve IMDB -> season-specific MAL/AniList via Simkl episode mapping
         val simklIdsDeferred = async { simklResolver.resolveIdsForImdbEpisode(imdbId, season, episode) }
         val simklIds = simklIdsDeferred.await()
-        val malId = simklIds?.mal
+        // ron1n-tv: senza Simkl, l'anime si trova con ARM e l'episodio assoluto da TMDB.
+        val ronMal = if (simklIds?.mal == null) RonAnimeIds.malEpisode(imdbId, season, episode) else null
+        val malId = simklIds?.mal ?: ronMal?.first
         val anilistId = simklIds?.anilist
 
         // Remap the TVDB episode number to the anime-entry-local episode number.
@@ -109,7 +111,7 @@ class SkipIntroRepository @Inject constructor(
             mapping.firstOrNull { it.tvdbSeason == season && it.tvdbEpisode == episode }
                 ?.animeEpisode
                 ?: episode
-        } else episode
+        } else ronMal?.second ?: episode
 
         val aniSkipDeferred = async {
             if (malId != null) fetchFromAniSkip(malId, animeEpisode) else emptyList()
@@ -180,7 +182,7 @@ class SkipIntroRepository @Inject constructor(
         // Resolve all IDs via Simkl
         val simklIdsDeferred = async { simklResolver.resolveIds("kitsu", kitsuId) }
         val simklIds = simklIdsDeferred.await()
-        val malIdStr = simklIds?.mal
+        val malIdStr = simklIds?.mal ?: RonAnimeIds.malFromKitsu(kitsuId)
         val resolvedImdbId = imdbId ?: simklIds?.imdb
 
         val aniSkipDeferred = async {

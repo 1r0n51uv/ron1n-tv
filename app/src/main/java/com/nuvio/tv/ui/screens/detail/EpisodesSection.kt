@@ -754,6 +754,7 @@ fun EpisodesRow(
             firstEpisodeInSeason?.episode != null &&
             selectedEpisode.episode > firstEpisodeInSeason.episode
 
+        val ronAppContext = androidx.compose.ui.platform.LocalContext.current
         EpisodeOptionsOverlay(
             episode = selectedEpisode,
             imdbRating = selectedEpisode.season?.let { season ->
@@ -789,6 +790,14 @@ fun EpisodesRow(
                     })
                 }
                 liveTvLines.forEach { (label, action) -> add(label to { optionsEpisode = null; action() }) }
+                // ron1n-tv: episodio iniziato e non finito → torna non visto (si cancella l'avanzamento).
+                val ronProgress = selectedEpisode.season?.let { s -> selectedEpisode.episode?.let { e -> episodeProgressMap[s to e] } }
+                if (ronProgress != null && !ronProgress.isCompleted() && ronProgress.position > 0) {
+                    add("Segna come non visto" to {
+                        optionsEpisode = null
+                        com.nuvio.tv.RonMarkUnwatched.run(ronAppContext, ronProgress.contentId, selectedEpisode.season, selectedEpisode.episode)
+                    })
+                }
             },
             onPlay = {
                 onEpisodeClick(selectedEpisode)

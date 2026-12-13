@@ -9,16 +9,4 @@
     <string name="search_no_results_live">Nessun canale o programma trovato</string>
     <string name="search_no_results_on_demand">Niente trovato in On Demand</string>
     <string name="search_no_results_live_on_demand">Nessun canale, programma o titolo On Demand trovato</string>
-    <string name="sharing_page_subtitle">Sincronizzazione con gli altri dispositivi e backup, tutto in un posto.</string>
-    <string name="sharing_section_backups">Backup</string>
-    <string name="sharing_section_choices">Scelte per ogni impostazione</string>
-    <string name="sharing_section_choices_summary">Quali impostazioni si condividono e quali si sincronizzano</string>
-    <string name="sharing_more">Altro</string>
-    <string name="sharing_copy_choose_label">Impostazioni da copiare</string>
-    <string name="sharing_google_drive">Google Drive</string>
-    <string name="sharing_drive_disconnect">Smetti di usare Google Drive</string>
-    <string name="live_sync_shortcut_title">Sincronizzazione e backup</string>
-    <string name="live_sync_shortcut_on">Sincronizzazione attiva</string>
-    <string name="live_sync_shortcut_off">Sincronizzazione spenta</string>
-    <string name="live_sync_shortcut_opens">Apre Impostazioni › Profili e sincronizzazione</string>
 </resources>

@@ -273,6 +273,10 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         buildSet { forEachLinkRow("ch") { add(it.getString(1)) } }
     }
 
+    /** Check saved priority channels without scanning the guide's entire channel map. */
+    fun mappedChannels(channels: List<String>): Set<String> =
+        links(channels).mapTo(HashSet()) { it.ch }
+
     @Volatile private var allGroupsCache: Pair<Long, java.lang.ref.SoftReference<List<Group>>>? = null
 
     /**
@@ -348,6 +352,54 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                             listOfNotNull(first[0], next)
                         } else first
                         if (rows.isNotEmpty()) group.byGid.getValue(gid).forEach { out[it] = rows }
+                    }
+                }
+            }
+            if (changes == revision || attempt == 2) return out
+        }
+        error("Unreachable")
+    }
+
+    /** The earliest-starting listing still on at [atMs]. Shared aliases get the same model. */
+    internal fun currentProgramsAt(
+        atMs: Long,
+        channels: List<String>,
+        checkpoint: (() -> Unit)? = null,
+    ): Map<String, EpgProgram> {
+        if (channels.isEmpty()) return emptyMap()
+        val at = atMs.toString()
+        val earliest = (atMs - MAX_SHOW_MS - 3 * HOUR_MS).toString()
+        repeat(3) { attempt ->
+            val revision = changes
+            val out = HashMap<String, EpgProgram>()
+            val identities = ProgrammeIdentityPool()
+            val byShift = HashMap<Long, MutableMap<Long, EpgProgram>>()
+            for (part in channels.chunked(300)) {
+                checkpoint?.invoke()
+                val placeholders = part.joinToString(",") { "?" }
+                val query = """
+                    SELECT $LIGHT_COLUMNS, ch, shift_ms, listing_id FROM (
+                        SELECT p.*, c.ch, c.sh AS shift_ms, p.rowid AS listing_id
+                        FROM chan c JOIN listings p ON p.rowid = (
+                            SELECT l.rowid FROM listings l
+                            WHERE l.gid = c.gid AND l.start >= ? - c.sh
+                            AND l.start <= ? - c.sh AND l.stop > ? - c.sh
+                            ORDER BY l.start LIMIT 1
+                        )
+                        WHERE c.ch IN ($placeholders)
+                    )
+                """.trimIndent()
+                val args = arrayOf(earliest, at, at, *part.toTypedArray())
+                readableDatabase.rawQuery(query, args).use { cursor ->
+                    val channelColumn = cursor.getColumnIndexOrThrow("ch")
+                    val shiftColumn = cursor.getColumnIndexOrThrow("shift_ms")
+                    val listingColumn = cursor.getColumnIndexOrThrow("listing_id")
+                    while (cursor.moveToNext()) {
+                        val shift = cursor.getLong(shiftColumn)
+                        val listings = byShift.getOrPut(shift) { HashMap() }
+                        out[cursor.getString(channelColumn)] = listings.getOrPut(cursor.getLong(listingColumn)) {
+                            lightProgram(cursor, shift, identities)
+                        }
                     }
                 }
             }
@@ -1679,7 +1731,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             p.description.isNullOrBlank() && p.title.length < 40 && EMPTY_TITLES.matches(p.title.trim().lowercase())
 
         /** Published sports index includes measured capacity metadata; legacy tables rebuild lazily. */
-        internal const val SPORTS_ROWS_FORMAT = 1
+        internal const val SPORTS_ROWS_FORMAT = 2
         /** A guide channel made for one playlist channel's own listings (Xtream archive, no guide file). */
         const val OWN_SOURCE = "__own__"
 

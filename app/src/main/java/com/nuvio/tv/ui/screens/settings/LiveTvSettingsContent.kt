@@ -90,6 +90,7 @@ import com.nuvio.tv.ui.theme.brandWordmarkResource
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal val Context.settingsLocale: java.util.Locale
     get() = resources.configuration.locales[0]
@@ -236,6 +237,7 @@ private sealed interface LiveDialog {
     data object HiddenGroups : LiveDialog
     data class PlaylistGuideShift(val source: PlaylistSource) : LiveDialog
     data class PlaylistGuides(val playlistId: String) : LiveDialog
+    data class XtreamLineup(val source: PlaylistSource) : LiveDialog
     data class PlaylistProfiles(val playlistId: String) : LiveDialog
     data class PlaylistCatchupShift(val source: PlaylistSource) : LiveDialog
     data class EpgSourceShift(val source: EpgSource) : LiveDialog
@@ -2155,14 +2157,20 @@ internal fun LiveTvSettingsContent(
                 FormField(context.getString(R.string.iptv_settings_server), "host:port", defaultHttp = true),
                 FormField(context.getString(R.string.iptv_settings_username), ""),
                 FormField(context.getString(R.string.iptv_settings_password), ""),
-                FormField(context.getString(R.string.iptv_settings_guide_link_optional), "http://…/epg.xml.gz")
+                FormField(context.getString(R.string.iptv_settings_guide_link_optional), "http://…/epg.xml.gz"),
+                FormField(context.getString(R.string.iptv_xtream_backup_hosts), "https://backup.example, http://backup2.example:8080")
             ),
+            validate = { values ->
+                context.getString(R.string.iptv_xtream_backup_hosts_error)
+                    .takeIf { com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(values[5], values[1]) == null }
+            },
             onDismiss = close,
-            onSave = { v, _ -> if (v[1].isNotBlank()) viewModel.addXtream(v[0], v[1], v[2], v[3], epgUrl = v[4]); close() },
+            onSave = { _, _ -> },
             toggleLive = context.getString(R.string.iptv_settings_include_tv_channels) to true,
             toggle2 = context.getString(R.string.iptv_settings_include_movies_series_on_demand) to true,
             onSaveAll = { v, _, vod, live ->
-                if (v[1].isNotBlank()) viewModel.addXtream(v[0], v[1], v[2], v[3], importVod = vod, importLive = live, epgUrl = v[4])
+                if (v[1].isNotBlank()) viewModel.addXtream(v[0], v[1], v[2], v[3], importVod = vod, importLive = live, epgUrl = v[4],
+                    backupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1])))
                 close()
             }
         )
@@ -2199,6 +2207,9 @@ internal fun LiveTvSettingsContent(
             },
             actions = listOfNotNull(
                 context.getString(R.string.iptv_settings_edit) to { withLogins { dialog = LiveDialog.EditPlaylist(d.source) } },
+                if (d.source.isXtream) context.getString(
+                    if (d.source.lineupM3uUrl.isNullOrBlank()) R.string.iptv_settings_xtream_lineup_provider else R.string.iptv_settings_xtream_lineup_m3u
+                ) to { withLogins { dialog = LiveDialog.XtreamLineup(d.source) } } else null,
                 context.getString(R.string.iptv_settings_update_now) to { viewModel.updatePlaylistNow(d.source); close() },
                 (if (d.source.enabled) context.getString(R.string.iptv_settings_disable) else context.getString(R.string.iptv_settings_enable)) to { viewModel.setPlaylistEnabled(d.source.id, !d.source.enabled); close() },
                 context.getString(R.string.iptv_settings_delete_playlist) to { dialog = LiveDialog.ConfirmDeletePlaylist(d.source) },
@@ -2280,6 +2291,22 @@ internal fun LiveTvSettingsContent(
             onDismiss = close,
             maxHeight = 420.dp
         )
+        is LiveDialog.XtreamLineup -> SourceFormDialog(
+            title = context.getString(R.string.iptv_settings_xtream_lineup_title),
+            subtitle = context.getString(R.string.iptv_settings_xtream_lineup_description),
+            fields = listOf(FormField(context.getString(R.string.iptv_settings_xtream_lineup_url),
+                "https://…/playlist.m3u", d.source.lineupM3uUrl.orEmpty(), defaultHttp = true)),
+            onDismiss = close,
+            validate = { values ->
+                val url = values.single()
+                if (url.isBlank() || url.toHttpUrlOrNull() != null) null
+                else context.getString(R.string.iptv_settings_xtream_lineup_invalid_url)
+            },
+            onSave = { values, _ ->
+                viewModel.setXtreamLineup(d.source.id, values.single())
+                close()
+            }
+        )
         is LiveDialog.EditPlaylist -> {
             val src = d.source
             if (src.isAddon) {
@@ -2307,21 +2334,25 @@ internal fun LiveTvSettingsContent(
                         FormField(context.getString(R.string.iptv_settings_server), "", src.xtreamServer, defaultHttp = true),
                         FormField(context.getString(R.string.iptv_settings_username), "", src.xtreamUsername),
                         FormField(context.getString(R.string.iptv_settings_password), "", src.xtreamPassword, secret = com.nuvio.tv.livetv.parental.ParentalControls.hideLogins(s)),
-                        FormField(context.getString(R.string.iptv_settings_user_agent_optional), "", src.userAgent)
+                        FormField(context.getString(R.string.iptv_settings_user_agent_optional), "", src.userAgent),
+                        FormField(context.getString(R.string.iptv_xtream_backup_hosts), "https://backup.example, http://backup2.example:8080",
+                            src.xtreamBackupHosts.joinToString())
                     ),
+                    validate = { values ->
+                        context.getString(R.string.iptv_xtream_backup_hosts_error)
+                            .takeIf { com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(values[5], values[1]) == null }
+                    },
                     toggle = context.getString(R.string.iptv_settings_load_built_in_guide) to src.useEmbeddedEpg,
                     toggleLive = context.getString(R.string.iptv_settings_include_tv_channels) to src.importLive,
                     toggle2 = context.getString(R.string.iptv_settings_include_movies_series_on_demand) to src.importVod,
                     onDismiss = close,
-                    onSave = { v, t ->
-                        viewModel.savePlaylist(src.copy(name = v[0], xtreamServer = v[1], xtreamUsername = v[2], xtreamPassword = v[3], userAgent = v[4], useEmbeddedEpg = t))
-                        close()
-                    },
+                    onSave = { _, _ -> },
                     onSaveAll = { v, t, vod, live ->
                         viewModel.savePlaylist(
                             src.copy(
                                 name = v[0], xtreamServer = v[1], xtreamUsername = v[2], xtreamPassword = v[3],
-                                userAgent = v[4], useEmbeddedEpg = t, importVod = vod, importLive = live
+                                userAgent = v[4], useEmbeddedEpg = t, importVod = vod, importLive = live,
+                                xtreamBackupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1]))
                             )
                         )
                         close()
@@ -3409,7 +3440,8 @@ private fun SourceFormDialog(
     onSaveAll: ((values: List<String>, guide: Boolean, vod: Boolean, live: Boolean) -> Unit)? = null,
     advancedFrom: Int? = null,
     validate: ((List<String>) -> String?)? = null,
-    preserveWhitespaceAt: Set<Int> = emptySet()
+    preserveWhitespaceAt: Set<Int> = emptySet(),
+    subtitle: String? = null
 ) {
     val context = LocalContext.current
     val values = remember { fields.map { mutableStateOf(it.initial) } }
@@ -3423,7 +3455,7 @@ private fun SourceFormDialog(
         delay(80)
         runCatching { firstField.requestFocus() }
     }
-    NuvioDialog(onDismiss = onDismiss, title = title, width = 620.dp) {
+    NuvioDialog(onDismiss = onDismiss, title = title, subtitle = subtitle, width = 620.dp) {
         // The fields scroll inside the dialog, so Save and Cancel always stay on screen
         // (with a user agent field and the guide switch, they used to fall off the bottom).
         Column(

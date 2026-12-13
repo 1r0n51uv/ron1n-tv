@@ -106,6 +106,8 @@ data class PlaylistSource(
      * in its settings), so finding them in the playlist later doesn't switch them back on.
      */
     val vodSwitchSet: Boolean = false,
+    /** Optional curated live lineup. Null comes from older setups, while "" explicitly clears it. */
+    val lineupM3uUrl: String? = null,
     /**
      * Add-on channel lists ([sourceType] "addon"): the list's type and id in the add-on (whose
      * address is [url]). The channels' links are asked from the add-on when one is tuned.
@@ -116,7 +118,9 @@ data class PlaylistSource(
      * Add-on channel lists: their channels get listings from your guides by channel name (they
      * have no guide ids of their own). Switched off when the matches are wrong.
      */
-    val guideNameMatch: Boolean = true
+    val guideNameMatch: Boolean = true,
+    /** Ordered alternate addresses for this same Xtream login. */
+    val xtreamBackupHosts: List<String> = emptyList()
 ) {
     /** The user agent requests for this playlist go out with ("" = the app default). */
     val effectiveUserAgent: String get() = userAgent.ifBlank { fallbackUserAgent }
@@ -930,7 +934,11 @@ data class EpgChannelEntry(
  * set). Group id -> place; groups it doesn't name keep the order their channels come in.
  */
 object PlaylistGroupOrder {
-    @Volatile var ranks: Map<String, Int> = emptyMap()
+    private val state = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Int>>(emptyMap())
+    val changes: kotlinx.coroutines.flow.StateFlow<Map<String, Int>> = state
+    var ranks: Map<String, Int>
+        get() = state.value
+        set(value) { state.value = value }
 }
 
 data class ChannelGroup(
@@ -1150,7 +1158,7 @@ object DeveloperTools {
  */
 object LiveTvLoadReport {
     /** Which Live TV kit this app was built from: changed with every kit, so a report shows the exact build. */
-    const val KIT_STAMP = "2026-12-10 08:45"
+    const val KIT_STAMP = "2026-12-13 10:15"
 
     /** The first line of every report: kit and app version, so it's clear which build wrote it. */
     val buildLine: String

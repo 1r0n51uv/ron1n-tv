@@ -681,6 +681,10 @@
         <item quantity="few">%d nastavitve</item>
         <item quantity="other">%d nastavitev</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Ciljni profil je bil odstranjen. Znova izberite cilje.</string>
+    <string name="sharing_err_profile_changed_review">Profil se je spremenil. Znova preglejte kopijo.</string>
+    <string name="sharing_err_dest_profile_removed">Ciljni profil je bil odstranjen.</string>
+    <string name="sharing_err_playback_backup_restore">Varnostne kopije nastavitev predvajanja ni bilo mogoče obnoviti. Preverite njene nastavitve.</string>
     <string name="sharing_group_all">Vse nastavitve v tej skupini</string>
     <string name="sharing_group_all_note">Hkrati spremeni vse nastavitve v tej skupini. Nastavitve, ki ostanejo na tem televizorju, se ne spremenijo.</string>
     <string name="sharing_value_mixed">Mešano</string>
@@ -710,4 +714,7 @@
     <string name="sharing_section_choices_summary">Katere nastavitve si profili delijo in katere se sinhronizirajo</string>
     <string name="sharing_section_profiles">Profili</string>
     <string name="sharing_section_profiles_summary">Upravljajte profile in kopirajte nastavitve med njimi</string>
+    <string name="sharing_f_live_search_start_guide">Zavihek iskanja iz vodnika</string>
+    <string name="sharing_f_live_search_start_ondemand">Zavihek iskanja iz Na zahtevo</string>
+    <string name="sharing_f_live_search_everything_catalog">Vse vključuje filme in serije</string>
 </resources>

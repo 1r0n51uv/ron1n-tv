@@ -104,8 +104,8 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
     // ------------------------------------------------------------ fingerprint, revision
 
     /** Stores the fingerprint, and its parts (or clears stale parts), inside the caller's transaction. */
-    private fun putFingerprint(db: SQLiteDatabase, fingerprint: String, parts: String?) {
-        putRevision(db)
+    private fun putFingerprint(db: SQLiteDatabase, fingerprint: String, parts: String?, listingsChanged: Boolean = true) {
+        if (listingsChanged) putRevision(db)
         db.insertWithOnConflict("meta", null, ContentValues().apply { put("k", "fingerprint"); put("v", fingerprint) },
             SQLiteDatabase.CONFLICT_REPLACE)
         if (parts != null) {
@@ -145,11 +145,51 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
 
     @Volatile private var revCache: Pair<Long, Long>? = null
 
+    private class SourceRevision(val previous: Long, val starts: List<LongRange>)
+    private val sourceRevisions = LinkedHashMap<Long, SourceRevision>()
+
+    /**
+     * Changed listing start times between two revisions, or null when any step could have
+     * changed the entire guide. A matcher only uses this for caches kept in this process.
+     */
+    internal fun changedSourceStarts(previous: Long, current: Long): List<LongRange>? =
+        synchronized(sourceRevisions) {
+            val starts = ArrayList<LongRange>()
+            var rev = current
+            while (rev != previous) {
+                val update = sourceRevisions[rev] ?: return@synchronized null
+                starts.addAll(update.starts)
+                rev = update.previous
+            }
+            starts
+        }
+
     /** A new [revision], inside the caller's transaction. */
-    private fun putRevision(db: SQLiteDatabase) {
-        db.insertWithOnConflict("meta", null, ContentValues().apply { put("k", "rev"); put("v", newRevision().toString()) },
+    private fun putRevision(db: SQLiteDatabase, sourceStarts: List<LongRange>? = null) {
+        val next = newRevision()
+        if (sourceStarts != null) {
+            val previous = db.rawQuery("SELECT v FROM meta WHERE k = 'rev'", null).use { c ->
+                if (c.moveToFirst()) c.getString(0)?.toLongOrNull() else null
+            }
+            if (previous != null) synchronized(sourceRevisions) {
+                sourceRevisions[next] = SourceRevision(previous, sourceStarts)
+                if (sourceRevisions.size > 8) sourceRevisions.remove(sourceRevisions.keys.first())
+            }
+        }
+        db.insertWithOnConflict("meta", null, ContentValues().apply { put("k", "rev"); put("v", next.toString()) },
             SQLiteDatabase.CONFLICT_REPLACE)
     }
+
+    /** Indexed first/last listing per linked guide channel, including every alias time shift. */
+    private fun linkedSourceStarts(db: SQLiteDatabase, source: String): LongRange? = db.rawQuery(
+        """
+        SELECT MIN((SELECT start FROM listings WHERE gid = g.gid ORDER BY start LIMIT 1) +
+                   (SELECT MIN(sh) FROM chan WHERE gid = g.gid)),
+               MAX((SELECT start FROM listings WHERE gid = g.gid ORDER BY start DESC LIMIT 1) +
+                   (SELECT MAX(sh) FROM chan WHERE gid = g.gid))
+        FROM guide_ch AS g WHERE src = ? AND state IN ($LIVE, $EMPTIED)
+        """.trimIndent(), arrayOf(source)
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0) && !c.isNull(1)) c.getLong(0)..c.getLong(1) else null }
 
     private fun newRevision(): Long = kotlin.random.Random.nextLong().let { if (it == 0L) 1L else it }
 
@@ -183,6 +223,8 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             val at = changes
             val got = try {
                 read()
+            } catch (cancelled: java.util.concurrent.CancellationException) {
+                throw cancelled
             } catch (e: IllegalStateException) {
                 null
             } catch (e: android.database.sqlite.SQLiteException) {
@@ -192,7 +234,15 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             if (attempt < LINK_READ_TRIES - 1) Thread.sleep(LINK_READ_RETRY_MS)
         }
         // Still changing: the last complete read (or nothing this time) rather than closing the app.
-        return runCatching { read() }.getOrDefault(fallback)
+        return try {
+            read()
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (_: IllegalStateException) {
+            fallback
+        } catch (_: android.database.sqlite.SQLiteException) {
+            fallback
+        }
     }
 
     private inline fun forEachLinkRow(columns: String, consume: (Cursor) -> Unit) {
@@ -268,6 +318,30 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         return byShift.map { (sh, byGid) -> Group(sh, byGid) }
     }
 
+    /** Read requested links directly into their identity groups in bounded, cancellable pages. */
+    private fun nowNextGroups(keys: Collection<String>, checkpoint: (() -> Unit)?): List<Group> {
+        val byShift = LinkedHashMap<Long, HashMap<Long, MutableList<String>>>()
+        val db = readableDatabase
+        val batch = ArrayList<String>(400)
+        fun readBatch() {
+            checkpoint?.invoke()
+            val marks = batch.joinToString(",") { "?" }
+            db.rawQuery("SELECT ch, gid, sh FROM chan WHERE ch IN ($marks)", batch.toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    byShift.getOrPut(c.getLong(2)) { HashMap() }
+                        .getOrPut(c.getLong(1)) { ArrayList(1) }.add(c.getString(0))
+                }
+            }
+            batch.clear()
+        }
+        for (key in keys) {
+            batch.add(key)
+            if (batch.size == 400) readBatch()
+        }
+        if (batch.isNotEmpty()) readBatch()
+        return byShift.map { (shift, byGid) -> Group(shift, byGid) }
+    }
+
     /** Read just the mapped playlist keys so startup does not build the guide search groups. */
     fun mappedChannels(): Set<String> = readStableLinks(emptySet()) {
         buildSet { forEachLinkRow("ch") { add(it.getString(1)) } }
@@ -319,7 +393,9 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             val known = if (revision == reuseRevision) reusableChannels.toHashSet() else emptySet()
             val out = HashMap<String, List<EpgProgram>>()
             val identities = ProgrammeIdentityPool()
-            val wanted = if (channels == null) allGroups() else groups(links(channels))
+            val wanted = if (channels == null) allGroups() else readStableLinks(emptyList()) {
+                nowNextGroups(if (channels is Set<String>) channels else channels.toSet(), checkpoint)
+            }
             wanted.forEach { group ->
                 val unread = ArrayList<Long>()
                 group.byGid.forEach { (gid, aliases) ->
@@ -330,8 +406,9 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                 val from = atMs - group.shiftMs
                 // Bounded compound queries avoid one JNI/CursorWindow round-trip per identity.
                 // Nested ordered LIMIT works on API24 SQLite; no window functions are needed.
-                for (part in unread.chunked(60)) {
+                for (firstIndex in unread.indices step 60) {
                     checkpoint?.invoke()
+                    val part = unread.subList(firstIndex, minOf(firstIndex + 60, unread.size))
                     val query = part.joinToString(" UNION ALL ") {
                         "SELECT * FROM (SELECT $LIGHT_COLUMNS FROM listings WHERE gid = ? AND start >= ? AND stop > ? ORDER BY start LIMIT 2)"
                     }
@@ -756,6 +833,10 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         private var fullStatement: android.database.sqlite.SQLiteStatement? = null
         private var tailStatement: android.database.sqlite.SQLiteStatement? = null
         private var tailSize = 0
+        // Pack a fixed-size INSERT across guide channels without allocating a wrapper per listing.
+        private val pendingGids = LongArray(SOURCE_INSERT_ROWS)
+        private val pendingPrograms = arrayOfNulls<EpgProgram>(SOURCE_INSERT_ROWS)
+        private var pendingSize = 0
         private var rows = 0
         private val gids = HashMap<String, Long>()
         private val meta = HashMap<String, LongArray>() // count, lastStop, placeholders
@@ -792,6 +873,25 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             runCatching { tailStatement?.close() }; tailStatement = null
         }
 
+        private fun flushListings() {
+            if (pendingSize == 0) return
+            val stmt = statement(pendingSize)
+            try {
+                for (index in 0 until pendingSize) {
+                    bindListingValues(stmt, index * LISTING_COLUMNS, pendingGids[index], checkNotNull(pendingPrograms[index]), 0L)
+                }
+                stmt.executeInsert()
+            } finally {
+                stmt.clearBindings()
+            }
+            clearPendingListings()
+        }
+
+        private fun clearPendingListings() {
+            pendingPrograms.fill(null, toIndex = pendingSize)
+            pendingSize = 0
+        }
+
         private fun gidFor(xid: String): Long = gids.getOrPut(xid) {
             db.insertOrThrow("guide_ch", null, ContentValues().apply { put("src", src); put("xid", xid); put("state", PENDING) })
         }
@@ -815,6 +915,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
 
         fun add(xid: String, programs: List<EpgProgram>, isPlaceholder: (String) -> Boolean, keepRows: Boolean = true) {
             if (programs.isEmpty()) return
+            check(open) { "Guide source is closed" }
             if (keepRows && meta[xid]?.let { it[0] > 0 } == true) repeated += xid
             val gid = gidFor(xid)
             val m = meta.getOrPut(xid) { LongArray(3) }
@@ -825,25 +926,17 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                 m[0]++
                 if (p.stopMs > m[1]) m[1] = p.stopMs
                 if (isPlaceholder(p.title)) m[2]++
-            }
-            if (keepRows) {
-                val stored = if (programs.any { isEmptyListing(it) }) programs.filterNot { isEmptyListing(it) } else programs
-                var first = 0
-                while (first < stored.size) {
-                    val count = minOf(SOURCE_INSERT_ROWS, stored.size - first)
-                    val stmt = statement(count)
-                    stmt.clearBindings()
-                    for (i in 0 until count) bindListingValues(stmt, i * LISTING_COLUMNS, gid, stored[first + i], 0L)
-                    stmt.executeInsert()
-                    // No references to the last batch's text need to survive until finish.
-                    stmt.clearBindings()
-                    first += count
+                if (keepRows && !isEmptyListing(p)) {
+                    pendingGids[pendingSize] = gid
+                    pendingPrograms[pendingSize++] = p
+                    if (pendingSize == SOURCE_INSERT_ROWS) flushListings()
                 }
             }
             if (!keepRows) return
             rows += programs.size
             // Written in parts, so the database's pending changes stay small on big guides.
             if (rows >= 50_000) {
+                flushListings()
                 rows = 0
                 db.setTransactionSuccessful(); db.endTransaction(); db.beginTransaction()
             }
@@ -867,6 +960,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             keepFrom: Long = 0L,
             isPlaceholder: (String) -> Boolean = { false }
         ): Map<String, StagedMeta> {
+            flushListings()
             kept.forEach { gidFor(it) }
             if (repeated.isNotEmpty()) runCatching { oneSchedule() }
                 .onFailure { if (it is android.database.sqlite.SQLiteFullException) throw it }
@@ -880,6 +974,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             changes++
             var ok = false
             try {
+                val previousStarts = linkedSourceStarts(db, src)
                 // The guide channels this file had before: channels pointing at them now point at
                 // the new ones (or at nothing, when the file no longer has that guide channel).
                 val old = ArrayList<Pair<Long, String>>()
@@ -922,7 +1017,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                 db.insertWithOnConflict("guide_src", null, ContentValues().apply {
                     put("src", src); put("stamp", stamp); put("made", System.currentTimeMillis()); put("listed", listed)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
-                putRevision(db)
+                putRevision(db, listOfNotNull(previousStarts, linkedSourceStarts(db, src)))
                 db.setTransactionSuccessful()
                 ok = true
             } finally {
@@ -1051,6 +1146,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             // Also after a [finish] that failed part-way (storage full): its new rows were left
             // waiting to be deleted until the next update, taking up the space that ran out.
             if (stored) return
+            clearPendingListings()
             val wasOpen = open
             open = false
             if (wasOpen) runCatching { db.endTransaction() }
@@ -1147,18 +1243,30 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                 gone -= OWN_SOURCE
                 gone.forEach { src -> forgetSource(db, src) }
                 val known = guideChannels(db)
-                db.delete("chan", null, null)
-                db.delete("auto", null, null)
-                val ins = db.compileStatement("INSERT OR REPLACE INTO chan (ch, gid, sh) VALUES (?,?,?)")
-                links.forEach { (ch, link) ->
-                    val gid = known[link.sourceId + "\u0000" + link.xmltvId]?.first ?: return@forEach
-                    ins.clearBindings(); ins.bindString(1, ch); ins.bindLong(2, gid); ins.bindLong(3, link.shiftMs)
-                    ins.executeInsert()
+                val linksChanged = try {
+                    !sameGuideLinks(db, links, known)
+                } catch (e: RuntimeException) {
+                    // CursorWindowAllocationException was hidden from the public SDK before API 33.
+                    if (e !is android.database.sqlite.SQLiteException &&
+                        e.javaClass.name != "android.database.CursorWindowAllocationException") throw e
+                    true
                 }
-                ins.close()
+                if (linksChanged) {
+                    db.delete("chan", null, null)
+                    db.compileStatement("INSERT OR REPLACE INTO chan (ch, gid, sh) VALUES (?,?,?)").use { ins ->
+                        links.forEach { (ch, link) ->
+                            val gid = known[link.sourceId + "\u0000" + link.xmltvId]?.first ?: return@forEach
+                            ins.clearBindings(); ins.bindString(1, ch); ins.bindLong(2, gid); ins.bindLong(3, link.shiftMs)
+                            ins.executeInsert()
+                        }
+                    }
+                }
+                db.delete("auto", null, null)
                 putAuto(db, auto)
                 releaseUnused(db)
-                putFingerprint(db, fingerprint, parts)
+                // SourceWriter has already revised any programmes it published. When the links
+                // also stay the same, metadata alone doesn't invalidate cached Sports matches.
+                putFingerprint(db, fingerprint, parts, listingsChanged = linksChanged || gone.isNotEmpty())
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -1168,6 +1276,19 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         }
         clearUpLater()
     }
+
+    private fun sameGuideLinks(db: SQLiteDatabase, links: Map<String, GuideLink>, known: Map<String, Pair<Long, Boolean>>): Boolean =
+        db.rawQuery("SELECT ch, gid, sh FROM chan ORDER BY rowid", null).use { cursor ->
+            // Row order matters because grouped Sports reads preserve the order of channel aliases.
+            for ((channel, link) in links) {
+                val (gid, live) = known[link.sourceId + "\u0000" + link.xmltvId] ?: continue
+                // An emptied guide can still have rows waiting for background cleanup.
+                if (!live) return@use false
+                if (!cursor.moveToNext() || cursor.getString(0) != channel || cursor.getLong(1) != gid ||
+                    cursor.getLong(2) != link.shiftMs) return@use false
+            }
+            !cursor.moveToNext()
+        }
 
     private fun putAuto(db: SQLiteDatabase, auto: Map<String, EpgAssignment>) {
         if (auto.isEmpty()) return

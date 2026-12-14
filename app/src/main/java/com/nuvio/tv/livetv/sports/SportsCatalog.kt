@@ -32,9 +32,9 @@ object SportsCatalog {
             schoolNames = true, espnQuery = "&groups=80", color = 0xFF1E3A5F),
         // ---- Basketball
         League("basketball/nba", Sport.BASKETBALL, "NBA", "NBA", "basketball/nba", guideWords = listOf("NBA"),
-            regions = NA, minutes = 150, color = 0xFF1D428A),
+            regions = EVERYWHERE, minutes = 150, color = 0xFF1D428A),
         League("basketball/wnba", Sport.BASKETBALL, "WNBA", "WNBA", "basketball/wnba", guideWords = listOf("WNBA"),
-            regions = NA, minutes = 120, color = 0xFFC8102E),
+            regions = EVERYWHERE, minutes = 120, color = 0xFFC8102E),
         League("basketball/mens-college-basketball", Sport.BASKETBALL, "Men's College Basketball", "NCAAM",
             "basketball/mens-college-basketball", guideWords = listOf("College Basketball", "NCAA Basketball", "NCAAM"),
             regions = US, minutes = 125, schoolNames = true, espnQuery = "&groups=50", color = 0xFF2B4C7E),
@@ -197,7 +197,8 @@ object SportsCatalog {
         soc("aus.1", "A-League Men", "ALM", listOf("A-League"), setOf("AU"), 0xFF0E2D5A),
         soc("aus.w.1", "A-League Women", "ALW", listOf("A-League Women"), setOf("AU"), 0xFF0E2D5A),
         soc("afc.champions", "AFC Champions League Elite", "ACL", listOf("AFC Champions League"), color = 0xFF003876),
-        soc("caf.champions", "CAF Champions League", "CAF CL", listOf("CAF Champions League"), color = 0xFF006233),
+        soc("caf.champions", "CAF Champions League", "CAF CL", listOf("CAF Champions League"), setOf("OTHER"), 0xFF006233),
+        soc("alg.1", "Algerian Ligue 1", "DZ L1", listOf("Ligue 1 Mobilis", "Algerian Ligue 1", "Algerian League", "Championnat d'Algérie", "Ligue Professionnelle 1"), setOf("OTHER"), 0xFF006233),
         soc("rsa.1", "South African Premiership", "PSL", listOf("Betway Premiership", "South African Premiership"), color = 0xFF007A4D),
         // Women's internationals: their own countries list (the Lionesses, the USWNT…)
         soc("fifa.wwc", "Women's World Cup", "WWC", listOf("Women's World Cup"), color = 0xFF56042C, women = true, national = true),
@@ -216,7 +217,7 @@ object SportsCatalog {
         soc("fifa.worldq.afc", "World Cup Qualifying (Asia)", "WCQ AS", listOf("World Cup Qualifier", "World Cup Qualifying"), color = 0xFF1A3C6E, national = true),
         soc("fifa.worldq.caf", "World Cup Qualifying (Africa)", "WCQ AF", listOf("World Cup Qualifier", "World Cup Qualifying"), color = 0xFF006233, national = true),
         soc("fifa.worldq.ofc", "World Cup Qualifying (Oceania)", "WCQ OC", listOf("World Cup Qualifier", "World Cup Qualifying"), color = 0xFF1B4F72, national = true),
-        soc("caf.nations", "Africa Cup of Nations", "AFCON", listOf("Africa Cup of Nations", "AFCON"), color = 0xFF006233, national = true),
+        soc("caf.nations", "Africa Cup of Nations", "AFCON", listOf("Africa Cup of Nations", "AFCON", "Coupe d'Afrique des Nations", "CAN 2025"), setOf("OTHER"), 0xFF006233, national = true),
         soc("caf.nations_qual", "AFCON Qualifying", "AFCON Q", listOf("AFCON Qualifier", "AFCON Qualifying", "Africa Cup of Nations Qualifier", "Africa Cup of Nations Qualifying"), color = 0xFF006233, national = true),
         soc("afc.asian.cup", "AFC Asian Cup", "ASIAN", listOf("Asian Cup"), color = 0xFF1A3C6E, national = true),
         soc("fifa.olympics", "Olympic Football", "OLY", listOf("Olympic Football", "Olympics Football"), color = 0xFF0081C8),
@@ -517,6 +518,17 @@ object SportsCatalog {
 
     fun regionName(code: String): String = regions.firstOrNull { it.first == code }?.second ?: code
 
+    /** [regionName] as a resource (the codes are closed: [deviceRegion] maps the rest to OTHER). */
+    @androidx.annotation.StringRes
+    fun regionNameRes(code: String): Int = when (code) {
+        "US" -> com.nuvio.tv.R.string.iptv_sports_region_us
+        "UK" -> com.nuvio.tv.R.string.iptv_sports_region_uk
+        "IE" -> com.nuvio.tv.R.string.iptv_sports_region_ie
+        "CA" -> com.nuvio.tv.R.string.iptv_sports_region_ca
+        "AU" -> com.nuvio.tv.R.string.iptv_sports_region_au
+        else -> com.nuvio.tv.R.string.iptv_sports_region_other
+    }
+
     /**
      * In All Events: the region's leagues, with your own choices from the Leagues dialog applied
      * on top (anything you follow is added separately, see SportsRepository.activeLeagues).
@@ -568,7 +580,26 @@ object SportsCatalog {
             "CA" -> listOf(Sport.HOCKEY, Sport.AMERICAN_FOOTBALL, Sport.BASKETBALL, Sport.BASEBALL)
             else -> listOf(Sport.AMERICAN_FOOTBALL, Sport.BASKETBALL, Sport.BASEBALL, Sport.HOCKEY, Sport.FOOTBALL)
         }
-        return all.sortedBy { l -> first.indexOf(l.sport).let { if (it < 0) 100 + l.sport.ordinal else it } }
+        // Inside each sport, the leagues you moved (Edit League List) come in your order; the rest keep theirs after them.
+        val mine = s.leagueOrder.withIndex().associate { (i, id) -> id to i }
+        return all.sortedWith(compareBy(
+            { l: League -> first.indexOf(l.sport).let { if (it < 0) 100 + l.sport.ordinal else it } },
+            { l: League -> mine[l.id] ?: Int.MAX_VALUE },
+        ))
+    }
+
+    /**
+     * Moves [league] one place up ([by] -1) or down (+1) among [list] (its sport's leagues as shown in Edit League List),
+     * saving that sport's whole order so the move sticks. Leagues of other sports keep their saved places.
+     */
+    fun moveLeague(league: League, by: Int, list: List<League>, s: SportsSettings): SportsSettings {
+        val ids = list.map { it.id }.toMutableList()
+        val i = ids.indexOf(league.id)
+        val j = i + by
+        if (i < 0 || j !in ids.indices) return s
+        ids.add(j, ids.removeAt(i))
+        val sport = list.map { it.id }.toSet()
+        return s.copy(leagueOrder = s.leagueOrder.filter { it !in sport } + ids)
     }
 
     /** The sports in the region's order. */

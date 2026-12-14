@@ -678,6 +678,10 @@
     <plurals name="sharing_settings_count">
         <item quantity="other">%d 項設定</item>
     </plurals>
+    <string name="sharing_err_dest_removed">目標資料已被刪除。請重新選擇目標。</string>
+    <string name="sharing_err_profile_changed_review">資料已更改。請重新檢查副本。</string>
+    <string name="sharing_err_dest_profile_removed">目標資料已被刪除。</string>
+    <string name="sharing_err_playback_backup_restore">播放設定備份無法恢復。請檢查相關設定。</string>
     <string name="sharing_group_all">此群組中的所有設定</string>
     <string name="sharing_group_all_note">一次變更此群組中的所有設定。只儲存在這台電視上的設定不會變更。</string>
     <string name="sharing_value_mixed">不一致</string>
@@ -707,4 +711,7 @@
     <string name="sharing_section_choices_summary">哪些設定在個人檔案間共用，哪些會同步</string>
     <string name="sharing_section_profiles">個人檔案</string>
     <string name="sharing_section_profiles_summary">管理個人檔案並在它們之間複製設定</string>
+    <string name="sharing_f_live_search_start_guide">從節目指南搜尋的分頁</string>
+    <string name="sharing_f_live_search_start_ondemand">從隨選搜尋的分頁</string>
+    <string name="sharing_f_live_search_everything_catalog">「全部」包含電影和影集</string>
 </resources>

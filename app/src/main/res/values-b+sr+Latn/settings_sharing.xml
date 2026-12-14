@@ -680,6 +680,10 @@
         <item quantity="few">%d podešavanja</item>
         <item quantity="other">%d podešavanja</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Odredišni profil je uklonjen. Ponovo izaberite odredišta.</string>
+    <string name="sharing_err_profile_changed_review">Profil je promenjen. Ponovo pregledajte kopiju.</string>
+    <string name="sharing_err_dest_profile_removed">Odredišni profil je uklonjen.</string>
+    <string name="sharing_err_playback_backup_restore">Rezervna kopija podešavanja reprodukcije nije mogla da se vrati. Proverite njena podešavanja.</string>
     <string name="sharing_group_all">Sva podešavanja u ovoj grupi</string>
     <string name="sharing_group_all_note">Menja sva podešavanja u ovoj grupi odjednom. Podešavanja koja ostaju na ovom televizoru se ne menjaju.</string>
     <string name="sharing_value_mixed">Mešovito</string>
@@ -709,4 +713,7 @@
     <string name="sharing_section_choices_summary">Koja podešavanja profili dele, a koja se sinhronizuju</string>
     <string name="sharing_section_profiles">Profili</string>
     <string name="sharing_section_profiles_summary">Upravljajte profilima i kopirajte podešavanja među njima</string>
+    <string name="sharing_f_live_search_start_guide">Kartica pretrage iz vodiča</string>
+    <string name="sharing_f_live_search_start_ondemand">Kartica pretrage iz Na zahtev</string>
+    <string name="sharing_f_live_search_everything_catalog">Sve uključuje filmove i serije</string>
 </resources>

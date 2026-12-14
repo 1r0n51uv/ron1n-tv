@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.sports
 
+import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,10 +32,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.tv.R
 import com.nuvio.tv.livetv.ui.LiveText
 import com.nuvio.tv.livetv.ui.formatClock
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -67,29 +71,33 @@ import java.util.Locale
  * My Teams as rows, like a TV app's home: the next big game (with the video window beside it),
  * then "Live & Upcoming", a row per team or country you follow, a row per league on your top bar,
  * and a row per whole league or sport you follow. Up and down between rows, left and right
- * through a row's games. OK opens the game info; hold OK plays it.
+ * through a row's games. The hub routes OK and hold according to Game Autoplay.
  */
 
-/** "Today", "Tomorrow", "Yesterday", or "Sat 24 Oct". */
-internal fun dayWord(ms: Long, now: Long): String {
+/** Days from today to [ms]: 0 today, 1 tomorrow, -1 yesterday. CornerBadge compares this, never the translated word. */
+internal fun dayDiff(ms: Long, now: Long): Int {
     fun day(t: Long) = Calendar.getInstance().apply {
         timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
-    val diff = Math.round((day(ms) - day(now)) / 86_400_000.0).toInt()
-    return when (diff) {
-        0 -> "Oggi"
-        1 -> "Domani"
-        -1 -> "Ieri"
+    return Math.round((day(ms) - day(now)) / 86_400_000.0).toInt()
+}
+
+/** "Today", "Tomorrow", "Yesterday", or "Sat 24 Oct". */
+internal fun dayWord(context: Context, ms: Long, now: Long): String {
+    return when (dayDiff(ms, now)) {
+        0 -> context.getString(R.string.calendar_today)
+        1 -> context.getString(R.string.calendar_tomorrow)
+        -1 -> context.getString(R.string.calendar_yesterday)
         else -> SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(ms))
     }
 }
 
 /** When a game is, for a card's footer: the clock when it's on, "Today 8:00 PM", "FT · Sat 17 Oct". */
-internal fun whenLabel(ev: SportsEvent, now: Long, use24h: Boolean, hideScores: Boolean): String = when (ev.state) {
-    GameState.LIVE -> cornerStatus(ev, use24h, hideScores)
-    GameState.POST -> (ev.status?.takeIf { it.length <= 6 } ?: "Finale") + " · " + dayWord(ev.startMs, now)
-    GameState.OFF -> (ev.status ?: "Rinviata") + " · " + dayWord(ev.startMs, now)
-    GameState.PRE -> dayWord(ev.startMs, now) + if (ev.hasTime) " " + formatClock(ev.startMs, use24h) else ""
+internal fun whenLabel(context: Context, ev: SportsEvent, now: Long, use24h: Boolean, hideScores: Boolean): String = when (ev.state) {
+    GameState.LIVE -> cornerStatus(context, ev, use24h, hideScores)
+    GameState.POST -> (displayStatus(context, ev)?.takeIf { it.length <= 6 } ?: context.getString(R.string.iptv_sports_status_final)) + " · " + dayWord(context, ev.startMs, now)
+    GameState.OFF -> (displayStatus(context, ev) ?: context.getString(R.string.iptv_sports_postponed)) + " · " + dayWord(context, ev.startMs, now)
+    GameState.PRE -> dayWord(context, ev.startMs, now) + if (ev.hasTime) " " + formatClock(ev.startMs, use24h) else ""
 }
 
 /** The round or week from a game's subtitle ("Round 12", "Week 8"), and the rest (the ground). */
@@ -107,7 +115,7 @@ private val ROW_TOP_INSET = 33.dp
 
 /** The top half of My Sports: the big card (or the video window) and the table beside it. */
 private val TOP_HEIGHT = 186.dp
-private const val ROW_PREVIEW_DELAY_MS = 450L
+private const val ROW_PREVIEW_DELAY_MS = 100L
 
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -153,6 +161,7 @@ internal fun MyTeamsRows(
     fun playing(ev: SportsEvent) = ev.id == playingId
     fun channelOf(ev: SportsEvent) = matches[ev.id]?.firstOrNull()?.channel?.name ?: ev.broadcasts.firstOrNull()
     val heroes = page.heroes
+    val context = androidx.compose.ui.platform.LocalContext.current
     var heroIndex by remember { mutableStateOf(0) }
     val heroAt = heroIndex.coerceIn(0, (heroes.size - 1).coerceAtLeast(0))
     val hero = heroes.getOrNull(heroAt)
@@ -160,9 +169,7 @@ internal fun MyTeamsRows(
     // The top half follows the card you're on: the big card shows the highlighted row game (the
     // next big game again when the highlight goes back up to it), the table beside it its league.
     var previewId by remember { mutableStateOf<String?>(null) }
-    val preview = remember(page, previewId) {
-        previewId?.let { id -> page.rows.firstNotNullOfOrNull { row -> row.events.firstOrNull { it.id == id } } }
-    }
+    val preview = previewId?.let { page.byId[it] }
     val shownEv: SportsEvent? = preview ?: hero
     val showVideo = videoOn && windowInUse
     // No big card while the window is in use: the highlight starts on the first row instead.
@@ -171,38 +178,30 @@ internal fun MyTeamsRows(
             requesterFor("${r.key}|${r.events[r.startIndex.coerceIn(0, r.events.size - 1)].id}")
         }
     }
-    fun focusTop(back: FocusRequester?) {
-        val first = if (showVideo) firstRowReq() else null
-        runCatching { (back ?: first ?: heroReq).requestFocus() }
-            .onFailure { runCatching { (first ?: heroReq).requestFocus() }.onFailure { runCatching { firstRowReq()?.requestFocus() } } }
+    suspend fun focusTop(back: FocusRequester?): Boolean {
+        val first = if (showVideo) firstRowReq() else heroReq
+        return requestSportsFocus(back, first) || requestSportsFocus(heroReq, firstRowReq())
     }
-    // Holding OK on the big card plays it in the window, which takes the big card's place: the
-    // highlight moves down to the first row instead of being lost.
+    // A video can replace the focused hero. Move down when the first row attaches.
     var heroFocused by remember { mutableStateOf(false) }
     LaunchedEffect(showVideo) {
         if (!showVideo || !heroFocused) return@LaunchedEffect
-        delay(80)
         heroFocused = false
-        runCatching { firstRowReq()?.requestFocus() }
+        requestSportsFocus(firstRowReq())
     }
     var focusedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(loading, hero != null, page.rows.isNotEmpty()) {
+    var handledJump by remember { mutableIntStateOf(0) }
+    LaunchedEffect(loading, hero != null, page.rows.isNotEmpty(), jumpToHero) {
         if (loading) return@LaunchedEffect
-        delay(140)
-        if (focusedOnce || !autoFocus) return@LaunchedEffect
-        // Still loading your teams' games: wait for them (the highlight would be lost otherwise).
-        if (hero == null && page.rows.isEmpty() && !follows.isEmpty) return@LaunchedEffect
-        focusedOnce = true
-        val back = if (returning) lastFocus?.let { requesterFor(it) } else null
-        onReturned()
-        focusTop(back)
-    }
-
-    LaunchedEffect(jumpToHero, loading) {
-        if (jumpToHero == 0 || loading) return@LaunchedEffect
-        delay(160)
-        focusedOnce = true
-        focusTop(null)
+        val jump = jumpToHero != handledJump
+        if (!jump && (focusedOnce || !autoFocus)) return@LaunchedEffect
+        if (!jump && hero == null && page.rows.isEmpty() && !follows.isEmpty) return@LaunchedEffect
+        val back = if (!jump && returning) lastFocus?.let { requesterFor(it) } else null
+        if (focusTop(back)) {
+            handledJump = jumpToHero
+            focusedOnce = true
+            if (!jump) onReturned()
+        }
     }
 
     // Scrolling like Home's rows: the highlighted row's heading stays near the top (two rows show
@@ -252,7 +251,7 @@ internal fun MyTeamsRows(
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         OneLine(
-                            listOfNotNull(gameName(ev), whenLabel(ev, now, use24h, settings.hideScores)).joinToString("  ·  "),
+                            listOfNotNull(gameName(ev), whenLabel(context, ev, now, use24h, settings.hideScores)).joinToString("  ·  "),
                             Color.White, 13.sp, FontWeight.Black, Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp)
                         )
                         viewModel?.let { vm ->
@@ -297,14 +296,14 @@ internal fun MyTeamsRows(
                 ) {
                     LiveText(
                         when {
-                            follows.isEmpty -> "Follow teams and leagues to see their games here."
-                            sport != null -> "Ancora niente in arrivo per ${sport.label}."
-                            else -> "Nothing coming up yet."
+                            follows.isEmpty -> stringResource(R.string.iptv_sports_follow_empty)
+                            sport != null -> stringResource(R.string.iptv_sports_nothing_in_sport_yet, stringResource(sport.labelRes))
+                            else -> stringResource(R.string.iptv_sports_nothing_coming_yet)
                         },
                         size = 18.sp, weight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(10.dp))
-                    SportsAction("✎  Follow Teams & Leagues", modifier = Modifier.focusRequester(heroReq), onClick = onPick)
+                    SportsAction(stringResource(R.string.iptv_sports_follow_teams_leagues_action), modifier = Modifier.focusRequester(heroReq), onClick = onPick)
                 }
                 if (videoOn) {
                     Spacer(Modifier.width(16.dp))
@@ -324,7 +323,7 @@ internal fun MyTeamsRows(
                         RowHeader(row, follows, row.team?.let { places[it.key] })
                         if (row.events.isEmpty()) {
                             LiveText(
-                                "No games found for ${row.title} yet. They show here as soon as the schedule has them.",
+                                stringResource(R.string.iptv_sports_no_games_for_yet, row.title),
                                 color = SportsLook.Dim, size = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                             )
                         } else {
@@ -407,9 +406,9 @@ private fun RowHeader(row: SportsRow, follows: SportsFollows, place: String? = n
         val ahead = row.events.count { it.state != GameState.POST }
         LiveText(
             when (row.kind) {
-                SportsRow.Kind.UPCOMING -> "Tutto quello che segui, dal più vicino"
-                SportsRow.Kind.LEAGUE -> if (ahead == 1) "1 partita in arrivo" else "$ahead partite in arrivo"
-                else -> if (ahead == 1) "1 partita in arrivo" else "$ahead partite in arrivo"
+                SportsRow.Kind.UPCOMING -> stringResource(R.string.iptv_sports_everything_followed)
+                SportsRow.Kind.LEAGUE -> if (ahead == 1) stringResource(R.string.iptv_sports_one_game_ahead) else stringResource(R.string.iptv_sports_games_ahead, ahead)
+                else -> if (ahead == 1) stringResource(R.string.iptv_sports_one_game_ahead) else stringResource(R.string.iptv_sports_games_ahead, ahead)
             },
             color = SportsLook.Dim, size = 11.sp, weight = FontWeight.Bold
         )
@@ -450,12 +449,20 @@ internal fun RowCard(
         }
     }
     val accent = NuvioTheme.colors.Secondary
+    val context = androidx.compose.ui.platform.LocalContext.current
     val league = SportsCatalog.league(ev.leagueId)
     val sport = league?.sport ?: Sport.OTHER
     val sides = ev.ordered(sport)
     val look = if (sides.size != 2) eventLook(ev, league) else null
     val premium = look?.premium == true
     val (round, place) = remember(ev.subtitle) { splitSubtitle(ev) }
+    // The round or week in the language on screen, from the event's own number when the feed gave
+    // one; otherwise the part split out of the subtitle ("Matchday …" has no number to rebuild from).
+    val roundText = when {
+        ev.round != null -> context.getString(R.string.iptv_sports_round, ev.round)
+        ev.week != null -> context.getString(R.string.iptv_sports_week, ev.week)
+        else -> round
+    }
     Column(
         modifier
             .width(222.dp)
@@ -472,7 +479,7 @@ internal fun RowCard(
         Row(Modifier.fillMaxWidth().height(24.dp).padding(start = 8.dp, end = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             EventMark(ev, league, 14.dp)
             Spacer(Modifier.width(6.dp))
-            OneLine(listOfNotNull(league?.name, round).joinToString(" · "), Color(0xFFB4B9C6), 9.sp, FontWeight.SemiBold, Modifier.weight(1f))
+            OneLine(listOfNotNull(league?.name, roundText).joinToString(" · "), Color(0xFFB4B9C6), 9.sp, FontWeight.SemiBold, Modifier.weight(1f))
             CornerBadge(ev, now, playing)
         }
         if (sides.size == 2) {
@@ -507,9 +514,9 @@ internal fun RowCard(
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f).padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            LiveText(whenLabel(ev, now, use24h, hideScores), color = Color.White, size = 9.sp, weight = FontWeight.Black)
+            LiveText(whenLabel(context, ev, now, use24h, hideScores), color = Color.White, size = 9.sp, weight = FontWeight.Black)
             Box(Modifier.weight(1f)) {
-                (place ?: ev.note)?.let { OneLine(" · $it", SportsLook.Dim, 9.sp) }
+                (place ?: displayNote(context, ev))?.let { OneLine(" · $it", SportsLook.Dim, 9.sp) }
             }
             channel?.let {
                 LiveText(
@@ -530,10 +537,10 @@ private fun CornerBadge(ev: SportsEvent, now: Long, playing: Boolean) {
     when {
         playing -> PlayingBadge()
         rec -> RecBadge()
-        ev.state == GameState.LIVE -> SportsBadge("● LIVE", SportsLook.Live, Color.White)
-        ev.state == GameState.PRE -> when (dayWord(ev.startMs, now)) {
-            "Today" -> OutlineBadge("OGGI", colors.Secondary)
-            "Tomorrow" -> OutlineBadge("DOMANI", colors.Secondary)
+        ev.state == GameState.LIVE -> SportsBadge(stringResource(R.string.iptv_sports_live_badge), SportsLook.Live, Color.White)
+        ev.state == GameState.PRE -> when (dayDiff(ev.startMs, now)) {
+            0 -> OutlineBadge(stringResource(R.string.iptv_sports_today_badge), colors.Secondary)
+            1 -> OutlineBadge(stringResource(R.string.iptv_sports_tomorrow_badge), colors.Secondary)
             else -> Unit
         }
         else -> Unit
@@ -575,18 +582,26 @@ private fun HeroCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val accent = NuvioTheme.colors.Secondary
+    val context = androidx.compose.ui.platform.LocalContext.current
     val league = SportsCatalog.league(ev.leagueId)
     val sport = league?.sport ?: Sport.OTHER
     val sides = ev.ordered(sport)
     val mine = sides.firstOrNull { follows.followsTeam(ev.leagueId, it.team.id) }
     val look = if (sides.size != 2) eventLook(ev, league) else null
     val label = when {
-        ev.state == GameState.LIVE -> "● IN DIRETTA ORA"
-        ev.state == GameState.POST -> "FINITA · ${dayWord(ev.startMs, now).uppercase()}"
-        mine != null -> "PROSSIMA DEL ${mine.team.name.uppercase()} · ${dayWord(ev.startMs, now).uppercase()}"
-        else -> "IN ARRIVO · ${dayWord(ev.startMs, now).uppercase()}"
+        ev.state == GameState.LIVE -> stringResource(R.string.iptv_sports_hero_live_now)
+        ev.state == GameState.POST -> stringResource(R.string.iptv_sports_final_on_day, dayWord(context, ev.startMs, now).uppercase())
+        mine != null -> stringResource(R.string.iptv_sports_next_for_team_day, mine.team.name.uppercase(), dayWord(context, ev.startMs, now).uppercase())
+        else -> stringResource(R.string.iptv_sports_coming_up_day, dayWord(context, ev.startMs, now).uppercase())
     }
     val (round, place) = remember(ev.subtitle) { splitSubtitle(ev) }
+    // The round or week in the language on screen, from the event's own number when the feed gave
+    // one; otherwise the part split out of the subtitle ("Matchday …" has no number to rebuild from).
+    val roundText = when {
+        ev.round != null -> context.getString(R.string.iptv_sports_round, ev.round)
+        ev.week != null -> context.getString(R.string.iptv_sports_week, ev.week)
+        else -> round
+    }
     Box(
         modifier
             .sportsFrame(focused, false, accent, radius = 16.dp)
@@ -664,7 +679,7 @@ private fun HeroCard(
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OneLine(
-                    listOfNotNull(league?.name, round, whenLabel(ev, now, use24h, hideScores), place, channel).joinToString("  ·  "),
+                    listOfNotNull(league?.name, roundText, whenLabel(context, ev, now, use24h, hideScores), place, channel).joinToString("  ·  "),
                     Color.White, 12.sp, FontWeight.SemiBold, Modifier.weight(1f)
                 )
                 if (count > 1) {

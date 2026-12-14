@@ -101,6 +101,9 @@ internal fun settingsSearchCatalogue(
     live(SettingsCategory.LIVE_TV, LiveTvPage.GUIDE, "layout") {
         row(R.string.iptv_settings_show_info_panel, R.string.iptv_settings_the_panel_with_the_highlighted_show_s_poster)
         row(R.string.iptv_settings_show_preview_window, R.string.iptv_settings_the_small_video_of_the_highlighted_channel_in)
+        if (com.nuvio.tv.livetv.ui.ModernLook.available) {
+            row(R.string.iptv_settings_modern_interface, R.string.iptv_settings_modern_interface_summary)
+        }
         row(R.string.iptv_settings_smaller_info_panel_preview, R.string.iptv_settings_shrinks_the_top_of_the_guide_to_about)
         row(R.string.iptv_settings_guide_darkness, R.string.iptv_settings_how_dark_the_info_panel_at_the_top)
         row(R.string.iptv_settings_show_posters, R.string.iptv_settings_posters_for_what_s_on_from_your_addons)
@@ -115,6 +118,7 @@ internal fun settingsSearchCatalogue(
         row(R.string.iptv_settings_show_description, R.string.iptv_settings_the_text_about_the_show)
         row(R.string.iptv_settings_show_channel_names, R.string.iptv_settings_off_just_numbers_and_logos_which_leaves_more)
         row(R.string.iptv_settings_two_line_channel_names, R.string.iptv_settings_two_line_channel_names_desc)
+        row(R.string.iptv_settings_detailed_guide_rows, R.string.iptv_settings_detailed_guide_rows_desc)
         row(R.string.iptv_settings_show_channel_numbers, R.string.iptv_settings_the_number_in_front_of_each_channel)
         row(R.string.iptv_settings_show_channel_logos, R.string.iptv_settings_the_logo_in_front_of_each_channel_name)
         row(R.string.iptv_settings_outline_the_playing_channel, R.string.iptv_settings_a_red_outline_around_the_channel_you_re)

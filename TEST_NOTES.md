@@ -8,37 +8,22 @@ headings as changes land on dev. Typing in the box uses the box instead and leav
 -->
 
 ## Live TV
-- Xtream logins can have backup servers: if the main address is down, the next one is used automatically
-- Xtream playlists can use a tidier channel list from an M3U link (playlist menu › Channel lineup), while still playing through Xtream
-- Leaving Multiview now plays the big pane full screen instead of dropping you at the guide with nothing playing; Make primary swaps a small pane into the big one
-- Big playlists open faster and use less memory; on small TVs the guide loads listings as you scroll instead of all at once
-- Guide startup only looks up the channels you've set guide priorities for
-- Changing channels now gets priority over background work, so tuning feels quicker
-- Full screen starts straight from the channel you were last on
-- A stalled reconnect no longer hangs; it keeps retrying properly
-- Backup channel switching waits for the new channel's own picture before deciding it works
-- A channel only remembers a format switch (HLS/TS) once it actually starts playing
-- Reloading an add-on channel list gets a fresh link from the add-on
-- Adaptive Live TV Buffer now works on channels with no sound
-- Custom groups no longer disappear from the Home row when they have listings
-- Group menus in the guide no longer get cut off at the bottom
-- Multiview: a pane that fails to start late now shows the error in that pane only
-
+- Modern play bar: the TV Guide button now comes before Channels.
+- Modern play bar: the poster no longer stands so high above the bar; its bottom now lines up with the bottom of the description line.
+- Modern guide: moving Up and Down no longer slides the times around; the times stay put (what's on now stays at the left) and a show that started earlier is just cut off at the left edge.
+- Modern guide: the group list no longer stays stuck open after using the ⚙ menu or Live TV display; Left always brings the highlight back into it.
+- Modern guide: channel rows now line up with the group list beside them (they sat up to half a row lower), and the top of the guide is a bit tighter so more channels fit.
+- Modern look: Background colour "Match theme" now shows the background that goes with your app theme (Arctic Blue theme gets the Arctic Blue background, and so on) instead of plain grey.
+- Modern guide: going back through earlier shows now keeps going as you move left (earlier hours load by themselves, up to the channel's catch-up), instead of stopping after one 3-hour step.
 
 ## Rewind Anytime
-- Works with HLS links that don't end in .m3u8
-- Full screen with Rewind on starts with a single download instead of two
 
 ## Recordings
+- Modern Recordings: Watched, minutes left and the NEW tag now line up at the right edge of every episode row.
 
 
 ## Sports
-- Team names written with dots, like "N.E.C." or "A.C. Milan", now match their usual spelling, so those games find their channels and show up when you search by name
-- Channel checks refresh after the VPN changes how traffic is routed
-- Channel checks pick up again once there's room to preview
-- Faster, lighter channel matching for games
-
 
 ## Other
-- Profiles & Sync › Choices for each setting: groups follow the Settings menu order, settings are listed A–Z under clearer headings, and a new "All settings in this group" row changes a whole group at once
-
+- Going back to On Demand (or the guide) from the side menu after a search now shows the page itself, not the old search.
+- Modern search: the tabs decide what's searched, wherever search is opened. Everything now always includes your add-ons' movies & series (the "Include movies & series" switch is gone), and the old "Search from the guide / On Demand shows" switches are hidden in Settings with the Modern look.

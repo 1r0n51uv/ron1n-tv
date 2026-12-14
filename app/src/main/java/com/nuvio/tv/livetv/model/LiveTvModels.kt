@@ -517,6 +517,7 @@ data class LiveTvSettings(
     val showChannelNames: Boolean = true,
     /** Long channel names wrap onto a second line in the guide instead of being cut off. */
     val twoLineChannelNames: Boolean = false,
+    val detailedGuideRows: Boolean = false,
     val showChannelNumbers: Boolean = true,
     /** A red outline around the channel you're watching, in the guide's channel list. */
     val markPlayingChannel: Boolean = true,
@@ -583,6 +584,10 @@ data class LiveTvSettings(
     val resumeLastInPreview: Boolean = true,
     /** Show how many channels each group has in the guide's group list. */
     val showGroupCounts: Boolean = true,
+    /** Modern Interface: the flag or icon in front of each group in the group list. */
+    val groupIcons: Boolean = true,
+    /** Modern Interface: the tab Live TV opens on: "guide", "channels" or "last" (the one used last on this TV). */
+    val openLiveTvTab: String = "guide",
     /** Smaller info panel and preview at the top of the guide, so more channels fit. */
     val smallHeader: Boolean = false,
     /** Full-screen picture size, using Nuvio's own modes (Fit, Crop, Stretch, Cinema Zoom, …). */
@@ -691,6 +696,14 @@ data class LiveTvSettings(
     val searchPreview: Boolean = true,
     /** How Live TV results look in search: "posters" (the original row), "cards" (wide cards in a grid) or "list". */
     val searchResultsView: String = "cards",
+    /**
+     * Modern Interface search: the tab it opens on when started from the guide / from On Demand:
+     * "everything", "live", "ondemand" or "catalog". Empty = follow the old per-place switches above.
+     */
+    val searchStartGuide: String = "",
+    val searchStartOnDemand: String = "",
+    /** Modern Interface search: whether "Everything" also includes Nuvio's movies and shows ("on", "off", or "auto" = follow the old switch). */
+    val searchEverythingCatalog: String = "auto",
     /** On Demand posters from your own addons (off = the provider's images only). */
     val onDemandAddonPosters: Boolean = true,
     /** Several playlists: list each playlist's groups under a foldable heading. */
@@ -699,6 +712,8 @@ data class LiveTvSettings(
     val nameRemovals: String = "",
     /** Also take those prefixes/suffixes off group names (off by default). */
     val cleanGroupNames: Boolean = false,
+    /** Take the country identifier ("NL", "US", "UK") off individual channel names automatically. */
+    val cleanChannelNames: Boolean = false,
     /** Apply the same cleanup words to provider movie and series group labels. */
     val cleanVodGroupNames: Boolean = false,
     /** Hidden developer tools (Test poster lookup). Turned on with a secret word. */
@@ -709,6 +724,18 @@ data class LiveTvSettings(
     val showPlaylistInInfo: Boolean = true,
     /** The vertical line marking the current time in the guide. */
     val showNowLine: Boolean = true,
+    /** Modern Interface: the flat charcoal look (neutral grays, rounder cards) in the guide and the Sports hub. */
+    val modernInterface: Boolean = false,
+    /** Modern Interface motion: "smooth" (focus scale and fades), "light" (fades only) or "off". */
+    val modernMotion: String = "smooth",
+    /** Modern Interface: the glow from each team's colour on the match cards. */
+    val modernCardGradient: Boolean = true,
+    /** Modern Interface full screen info bar: "fade", "panel" or "full". */
+    val modernFullBar: String = "fade",
+    /** Modern Interface: a country flag before each channel category that names a country. */
+    val modernFlags: Boolean = true,
+    /** Modern Interface size for Live TV and Sports: "compact", "default", "large" or "xlarge". */
+    val modernSize: String = "default",
     /** Send Dolby / DTS audio untouched to the TV or speaker (off: the app decodes it). */
     val audioPassthrough: Boolean = true,
     /** Show posters for what's on; off: just the channel logo (no poster lookups at all). */
@@ -1137,6 +1164,16 @@ object ChannelNameEditor {
         return out
     }
 
+
+    // ---------------------------------------------------------------- automatic cleanup
+
+    /**
+     * Automatic channel name cleanup: takes the country or language label a provider puts at the start
+     * or the end of a name off ("NL: Ziggo Sport", "|UK| Sky Sports", "ESPN (US)", "ESPN US HD") and
+     * leaves everything else alone. See [ChannelNameCleaner] for the rules and what it never touches.
+     */
+    fun autoClean(name: String): String = ChannelNameCleaner.clean(name)
+
     /** Common ones, for "Add common prefixes and suffixes". */
     const val COMMON = "USA, US, UK, CA, AU, 24/7, FHD, HD, SD, UHD, 4K, HEVC, RAW, VIP, ᴴᴰ, ᵁᴴᴰ, ᶠᴴᴰ"
 }
@@ -1158,7 +1195,7 @@ object DeveloperTools {
  */
 object LiveTvLoadReport {
     /** Which Live TV kit this app was built from: changed with every kit, so a report shows the exact build. */
-    const val KIT_STAMP = "2026-12-13 10:15"
+    const val KIT_STAMP = "2026-12-14 16:37"
 
     /** The first line of every report: kit and app version, so it's clear which build wrote it. */
     val buildLine: String

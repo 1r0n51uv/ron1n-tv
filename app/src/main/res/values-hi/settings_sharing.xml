@@ -679,6 +679,10 @@
         <item quantity="one">%d सेटिंग</item>
         <item quantity="other">%d सेटिंग</item>
     </plurals>
+    <string name="sharing_err_dest_removed">एक गंतव्य प्रोफ़ाइल हटा दी गई। गंतव्य फिर से चुनें।</string>
+    <string name="sharing_err_profile_changed_review">एक प्रोफ़ाइल बदल गई। कॉपी फिर से देखें।</string>
+    <string name="sharing_err_dest_profile_removed">एक गंतव्य प्रोफ़ाइल हटा दी गई।</string>
+    <string name="sharing_err_playback_backup_restore">प्लेबैक सेटिंग्स का बैकअप वापस नहीं लाया जा सका। उसकी सेटिंग्स देखें।</string>
     <string name="sharing_group_all">इस समूह की सभी सेटिंग्स</string>
     <string name="sharing_group_all_note">इस समूह की सभी सेटिंग्स एक साथ बदलता है। इस टीवी पर रहने वाली सेटिंग्स नहीं बदलतीं।</string>
     <string name="sharing_value_mixed">मिश्रित</string>
@@ -708,4 +712,7 @@
     <string name="sharing_section_choices_summary">प्रोफ़ाइलें कौन-सी सेटिंग्स साझा करती हैं और कौन-सी सिंक होती हैं</string>
     <string name="sharing_section_profiles">प्रोफ़ाइलें</string>
     <string name="sharing_section_profiles_summary">प्रोफ़ाइलें प्रबंधित करें और उनके बीच सेटिंग्स कॉपी करें</string>
+    <string name="sharing_f_live_search_start_guide">गाइड से खोज का टैब</string>
+    <string name="sharing_f_live_search_start_ondemand">ऑन डिमांड से खोज का टैब</string>
+    <string name="sharing_f_live_search_everything_catalog">सब कुछ में फ़िल्में और शो शामिल</string>
 </resources>

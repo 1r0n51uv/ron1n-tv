@@ -678,6 +678,10 @@
     <plurals name="sharing_settings_count">
         <item quantity="other">%d cài đặt</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Đã xóa một hồ sơ đích. Hãy chọn lại các đích.</string>
+    <string name="sharing_err_profile_changed_review">Một hồ sơ đã thay đổi. Hãy xem lại bản sao.</string>
+    <string name="sharing_err_dest_profile_removed">Đã xóa một hồ sơ đích.</string>
+    <string name="sharing_err_playback_backup_restore">Không thể khôi phục bản sao lưu cài đặt phát lại. Hãy kiểm tra cài đặt của nó.</string>
     <string name="sharing_group_all">Tất cả cài đặt trong nhóm này</string>
     <string name="sharing_group_all_note">Đổi cùng lúc mọi cài đặt trong nhóm này. Cài đặt giữ trên TV này không thay đổi.</string>
     <string name="sharing_value_mixed">Hỗn hợp</string>
@@ -707,4 +711,7 @@
     <string name="sharing_section_choices_summary">Cài đặt nào các hồ sơ dùng chung và cài đặt nào được đồng bộ</string>
     <string name="sharing_section_profiles">Hồ sơ</string>
     <string name="sharing_section_profiles_summary">Quản lý hồ sơ và sao chép cài đặt giữa chúng</string>
+    <string name="sharing_f_live_search_start_guide">Tab tìm kiếm từ hướng dẫn</string>
+    <string name="sharing_f_live_search_start_ondemand">Tab tìm kiếm từ Theo yêu cầu</string>
+    <string name="sharing_f_live_search_everything_catalog">Tất cả bao gồm phim và chương trình</string>
 </resources>

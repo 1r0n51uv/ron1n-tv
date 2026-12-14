@@ -681,6 +681,10 @@
         <item quantity="many">%d налаштувань</item>
         <item quantity="other">%d налаштування</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Профіль призначення видалено. Виберіть призначення ще раз.</string>
+    <string name="sharing_err_profile_changed_review">Профіль змінено. Перегляньте копію ще раз.</string>
+    <string name="sharing_err_dest_profile_removed">Профіль призначення видалено.</string>
+    <string name="sharing_err_playback_backup_restore">Не вдалося відновити резервну копію налаштувань відтворення. Перевірте її налаштування.</string>
     <string name="sharing_group_all">Усі налаштування цієї групи</string>
     <string name="sharing_group_all_note">Змінює одразу всі налаштування цієї групи. Налаштування, що залишаються на цьому телевізорі, не змінюються.</string>
     <string name="sharing_value_mixed">По-різному</string>
@@ -710,4 +714,7 @@
     <string name="sharing_section_choices_summary">Які налаштування спільні для профілів і які синхронізуються</string>
     <string name="sharing_section_profiles">Профілі</string>
     <string name="sharing_section_profiles_summary">Керуйте профілями й копіюйте налаштування між ними</string>
+    <string name="sharing_f_live_search_start_guide">Вкладка пошуку з телепрограми</string>
+    <string name="sharing_f_live_search_start_ondemand">Вкладка пошуку з «На замовлення»</string>
+    <string name="sharing_f_live_search_everything_catalog">«Усе» містить фільми та серіали</string>
 </resources>

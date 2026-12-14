@@ -681,6 +681,10 @@
         <item quantity="many">%d nastavení</item>
         <item quantity="other">%d nastavení</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Cílový profil byl odebrán. Znovu zvolte cíle.</string>
+    <string name="sharing_err_profile_changed_review">Profil se změnil. Znovu zkontrolujte kopii.</string>
+    <string name="sharing_err_dest_profile_removed">Cílový profil byl odebrán.</string>
+    <string name="sharing_err_playback_backup_restore">Zálohu nastavení přehrávání se nepodařilo obnovit. Zkontrolujte její nastavení.</string>
     <string name="sharing_group_all">Všechna nastavení v této skupině</string>
     <string name="sharing_group_all_note">Změní najednou všechna nastavení v této skupině. Nastavení, která zůstávají na této televizi, se nezmění.</string>
     <string name="sharing_value_mixed">Různé</string>
@@ -710,4 +714,7 @@
     <string name="sharing_section_choices_summary">Která nastavení profily sdílejí a která se synchronizují</string>
     <string name="sharing_section_profiles">Profily</string>
     <string name="sharing_section_profiles_summary">Spravujte profily a kopírujte mezi nimi nastavení</string>
+    <string name="sharing_f_live_search_start_guide">Karta hledání z průvodce</string>
+    <string name="sharing_f_live_search_start_ondemand">Karta hledání z Na vyžádání</string>
+    <string name="sharing_f_live_search_everything_catalog">Vše zahrnuje filmy a seriály</string>
 </resources>

@@ -679,6 +679,10 @@
         <item quantity="one">%d ayar</item>
         <item quantity="other">%d ayar</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Bir hedef profil kaldırıldı. Hedefleri yeniden seç.</string>
+    <string name="sharing_err_profile_changed_review">Bir profil değişti. Kopyayı yeniden gözden geçir.</string>
+    <string name="sharing_err_dest_profile_removed">Bir hedef profil kaldırıldı.</string>
+    <string name="sharing_err_playback_backup_restore">Oynatma ayarları yedeği geri yüklenemedi. Ayarlarını kontrol et.</string>
     <string name="sharing_group_all">Bu gruptaki tüm ayarlar</string>
     <string name="sharing_group_all_note">Bu gruptaki tüm ayarları tek seferde değiştirir. Bu TV\'de kalan ayarlar değişmez.</string>
     <string name="sharing_value_mixed">Karışık</string>
@@ -708,4 +712,7 @@
     <string name="sharing_section_choices_summary">Profillerin hangi ayarları paylaştığı ve hangilerinin senkronize edildiği</string>
     <string name="sharing_section_profiles">Profiller</string>
     <string name="sharing_section_profiles_summary">Profilleri yönetin ve aralarında ayar kopyalayın</string>
+    <string name="sharing_f_live_search_start_guide">Rehberden arama sekmesi</string>
+    <string name="sharing_f_live_search_start_ondemand">İsteğe Bağlı\'dan arama sekmesi</string>
+    <string name="sharing_f_live_search_everything_catalog">Her şey film ve dizileri içerir</string>
 </resources>

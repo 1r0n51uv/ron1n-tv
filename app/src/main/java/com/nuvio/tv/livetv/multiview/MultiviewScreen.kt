@@ -63,6 +63,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -89,6 +90,7 @@ import com.nuvio.tv.livetv.ui.guideBackdrop
 import com.nuvio.tv.livetv.ui.KeepScreenAwake
 import com.nuvio.tv.livetv.ui.LiveText
 import com.nuvio.tv.livetv.ui.LiveTextField
+import com.nuvio.tv.R
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -123,23 +125,25 @@ fun MultiviewScreen(
     val openingChannel = remember { MultiviewQueue.takePrimary(openingProfile) }
     val request = remember { if (startOnSports) SportsWatchLaunch.take() else null }
     val originalKey = remember {
-        restore?.originalKey ?: request?.channelKey ?: openingChannel ?: viewModel.playback.state.value
-            .takeIf { it.catchupTitle == null && viewModel.playback.recordingPlayback.value == null }
-            ?.channelKey?.let(ChannelPlacement::baseKeyOf)
+        val playing = viewModel.playback.state.value
+        val liveKey = playing.takeIf {
+            it.catchupTitle == null && viewModel.playback.recordingPlayback.value == null
+        }?.channelKey
+        (restore?.originalKey ?: request?.channelKey ?: openingChannel ?: liveKey)?.let(ChannelPlacement::baseKeyOf)
     }
     val originalEvent = remember {
         restore?.originalEvent ?: request?.eventId ?: SportsLaunch.pickedGame(originalKey)
     }
-    val seedKeys = remember {
-        if (restore != null) emptyList()
-        else (listOfNotNull(originalKey) + queued).distinct().take(MultiviewQueue.MAX)
+    val initialChannels = remember {
+        if (restore == null) MultiviewInitialChannels(originalKey, queued)
+        else MultiviewInitialChannels(null, emptyList())
     }
     // The Sports games come from the Sports watch model, created only once the Sports tab is used
     // (so plain Live TV Multiview doesn't pay for it). A game's add-on stream set aside is only
     // known to Sports, so it is loaded right away then (still opening on the Channels tab).
     var sportsUsed by remember {
         mutableStateOf(startOnSports || restore?.sportsMode == true || restore?.events?.isNotEmpty() == true ||
-            seedKeys.any { it.startsWith(ADDON_KEY) })
+            initialChannels.keys.any { it.startsWith(ADDON_KEY) })
     }
     val sports: SportsWatchViewModel? = if (sportsUsed) hiltViewModel<SportsWatchViewModel>() else null
     val sportsRef = remember { arrayOfNulls<SportsWatchViewModel>(1) }
@@ -169,12 +173,15 @@ fun MultiviewScreen(
         // The guide and Sports share one player. Multiview owns independent players and audio.
         viewModel.playback.stop()
         viewModel.playback.releaseNow()
+        val preferredLayout = request?.let { r -> MultiviewLayout.entries.first { it.paneCount == r.panes.coerceIn(1, 4) } }
+            ?: restore?.layout
+            ?: MultiviewLayoutMemory.load(context.applicationContext)
+            ?: MultiviewLayout.TWO
         MultiviewPlaybackSession(
             context.applicationContext,
-            initialLayout = request?.let { r -> MultiviewLayout.entries.first { it.paneCount == r.panes.coerceIn(1, 4) } }
-                ?: restore?.layout
-                ?: MultiviewLayoutMemory.load(context.applicationContext)
-                ?: MultiviewLayout.TWO,
+            initialLayout = initialChannels.layout(
+                preferredLayout, minimumPanes = if (request != null || queued.isEmpty()) preferredLayout.paneCount else 2,
+            ),
             mayPlayChannel = { channel ->
                 viewModel.activeProfileId.value == openingProfile &&
                     (viewModel.allowedChannels.value.any { it == channel } || sportsRef[0]?.mayPlay(channel) == true)
@@ -207,7 +214,6 @@ fun MultiviewScreen(
         restore?.channels?.withIndex()?.filter { it.value != null }?.associate { it.index to it.value!! }?.toMutableMap()
     }
     var returnGame by remember { mutableStateOf(restore?.gameId) }
-    var seeded by remember { mutableStateOf(seedKeys.isEmpty()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var editorOpen by remember { mutableStateOf(true) }
     var layoutOpen by remember { mutableStateOf(false) }
@@ -237,6 +243,7 @@ fun MultiviewScreen(
 
     fun playGame(eventId: String, channelKey: String? = null): Boolean {
         val match = sports?.resolve(eventId, channelKey) ?: return false
+        initialChannels.cancel(editedPane)
         paneEvents[editedPane] = eventId
         SportsLaunch.openedFromSports(eventId)
         session.assignChannel(editedPane, match.channel)
@@ -334,7 +341,8 @@ fun MultiviewScreen(
             leaveChangedProfile()
         }
     }
-    LaunchedEffect(validChannels) {
+    LaunchedEffect(allowedChannels, sportsAllowed) {
+        if (profileExitRequested[0] || viewModel.activeProfileId.value != openingProfile) return@LaunchedEffect
         // Includes parental and visibility filtering; refreshes changed source details by key.
         session.validateAllowedChannels(validChannels)
         if (restoreChannels != null && restoreChannels.isNotEmpty() && validChannels.isNotEmpty()) {
@@ -346,26 +354,18 @@ fun MultiviewScreen(
             }
             restore?.focusedPane?.let { session.focusPane(it.coerceIn(0, session.state.value.layout.paneCount - 1)) }
         }
-        // A game's add-on stream set aside (from the player's Games list or backups) waits for Sports' list.
-        val waitsForSports = seedKeys.any { it.startsWith(ADDON_KEY) } && sportsAllowed.isEmpty() &&
-            sports?.settings?.value?.showInSidebar == true
-        if (!seeded && validChannels.isNotEmpty() && !waitsForSports) {
-            seeded = true
-            val chosen = seedKeys.mapNotNull { key ->
-                allowedChannels.firstOrNull { it.key == key }
-                    ?: validChannels.firstOrNull { it.key == key }?.takeIf { sports?.mayPlay(it) == true }
-            }
-            if (chosen.isNotEmpty()) {
-                val layout = session.state.value.layout
-                val count = maxOf(chosen.size, request?.panes ?: if (queued.isEmpty()) layout.paneCount else 2)
-                if (layout.paneCount != count) session.setLayout(MultiviewLayout.entries.first { it.paneCount == count })
-                chosen.forEachIndexed { pane, channel ->
-                    if (pane == 0 && channel.key == originalKey) originalEvent?.let { paneEvents[0] = it }
-                    session.assignChannel(pane, channel)
-                }
-                editedPane = chosen.size.coerceAtMost(count - 1)
-                editorOpen = chosen.size < count
-            }
+        val assigned = initialChannels.assignReady { pane, key ->
+            val channel = allowedChannels.firstOrNull { it.key == key }
+                ?: sportsAllowed.firstOrNull { it.key == key }?.takeIf { sports?.mayPlay(it) == true }
+                ?: return@assignReady false
+            session.assignChannel(pane, channel)
+            val accepted = session.state.value.panes.getOrNull(pane)?.channelKey == key
+            if (accepted && pane == 0 && key == originalKey) originalEvent?.let { paneEvents[0] = it }
+            accepted
+        }
+        if (editorOpen && editedPane in assigned) {
+            val nextEmpty = session.state.value.panes.indexOfFirst { it.channelKey == null }
+            if (nextEmpty >= 0) editedPane = nextEmpty else editorOpen = false
         }
     }
     LaunchedEffect(editorOpen, layoutOpen, state.layout) {
@@ -379,6 +379,8 @@ fun MultiviewScreen(
         val primaryEvent = paneEvents[0]
         val selectedEvent = paneEvents[pane]
         if (!session.makePrimary(pane)) return
+        initialChannels.cancel(0)
+        initialChannels.cancel(pane)
         if (primaryEvent == null) paneEvents.remove(pane) else paneEvents[pane] = primaryEvent
         if (selectedEvent == null) paneEvents.remove(0) else paneEvents[0] = selectedEvent
         editedPane = 0
@@ -407,6 +409,7 @@ fun MultiviewScreen(
     fun paneHasVideo(id: Int) = state.panes.getOrNull(id)?.let { it.channelKey != null || it.error != null } == true
     fun applyLayout(layout: MultiviewLayout) {
         zoomedPane = null
+        initialChannels.cancelFrom(layout.paneCount)
         session.setLayout(layout)
         MultiviewLayoutMemory.save(context.applicationContext, layout)
         editedPane = editedPane.coerceIn(0, layout.paneCount - 1)
@@ -565,8 +568,8 @@ fun MultiviewScreen(
                         // Two video windows cannot be stacked reliably, so the covered one is put away.
                         hideVideo = fullPane != null && !isFull,
                         hint = when {
-                            isFull -> "Back: all panes"
-                            pane.channelKey != null || pane.error != null -> "Hold OK: full screen"
+                            isFull -> stringResource(R.string.iptv_multiview_hint_back_all_panes)
+                            pane.channelKey != null || pane.error != null -> stringResource(R.string.iptv_multiview_hint_hold_ok_full_screen)
                             else -> null
                         },
                         audible = pane.id == state.focusedPane && state.hasAudioFocus,
@@ -576,12 +579,12 @@ fun MultiviewScreen(
                         use24h = use24h,
                         errorHint = nextUp?.let {
                             when (it.size) {
-                                0 -> "OK: pick another game"
-                                1 -> "OK: try another stream · Next: ${it.first().channel.name}"
-                                else -> "OK: try another stream · Next: ${it.first().channel.name} · ${it.size - 1} more"
+                                0 -> stringResource(R.string.iptv_multiview_ok_pick_another_game)
+                                1 -> stringResource(R.string.iptv_multiview_ok_try_another_stream_next, it.first().channel.name)
+                                else -> stringResource(R.string.iptv_multiview_ok_try_another_stream_next_more, it.first().channel.name, it.size - 1)
                             }
                         },
-                        emptyHint = if (sportsMode) "OK to pick a game" else "OK to pick a channel",
+                        emptyHint = if (sportsMode) stringResource(R.string.iptv_multiview_ok_pick_game) else stringResource(R.string.iptv_multiview_ok_pick_channel),
                         modifier = Modifier.offset(availableWidth * rect.left, availableHeight * rect.top)
                             .width(availableWidth * (rect.right - rect.left))
                             .height(availableHeight * (rect.bottom - rect.top)).padding(if (isFull) 0.dp else 4.dp)
@@ -646,41 +649,69 @@ fun MultiviewScreen(
             }
         }
         // The control bar floating over the video: the play bar's glass, Sports' buttons.
-        Row(
+        val barContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            Column(Modifier.padding(end = 4.dp)) {
+                if (com.nuvio.tv.livetv.ui.ModernLook.on) {
+                    com.nuvio.tv.livetv.mui.MuiText(stringResource(R.string.sharing_sec_multiview).uppercase(), size = 13, strong = true,
+                        color = com.nuvio.tv.livetv.mui.Mui.Dim)
+                } else {
+                    LiveText(if (startOnSports) stringResource(R.string.iptv_multiview_sports_kicker) else "LIVE TV", size = 9.sp, color = NuvioTheme.colors.TextSecondary)
+                    LiveText(stringResource(R.string.sharing_sec_multiview), size = 13.sp, weight = FontWeight.ExtraBold)
+                }
+            }
+            MultiviewLayoutButton(stringResource(multiviewLayoutTitle(state.layout)), state.layout) { layoutOpen = true }
+            MultiviewBarDivider()
+            MultiviewChip(stringResource(R.string.iptv_multiview_streams), Modifier.focusRequester(editFocus)) {
+                editedPane = state.focusedPane
+                editorOpen = true
+            }
+            MultiviewChip(if (fullPane != null) stringResource(R.string.iptv_multiview_all_panes) else stringResource(R.string.iptv_multiview_full_screen),
+                enabled = fullPane != null || paneHasVideo(state.focusedPane)) {
+                showFullScreen(if (fullPane != null) null else state.focusedPane)
+            }
+            MultiviewChip(stringResource(R.string.iptv_multiview_exit), onClick = ::exitMultiview)
+            MultiviewBarDivider()
+            val soundText = if (soundPaused) stringResource(R.string.iptv_multiview_paused) else stringResource(R.string.iptv_multiview_sound_pane, state.focusedPane + 1)
+            if (com.nuvio.tv.livetv.ui.ModernLook.on) {
+                com.nuvio.tv.livetv.mui.MuiText(soundText, size = 13, color = com.nuvio.tv.livetv.mui.Mui.Dim, modifier = Modifier.padding(end = 6.dp))
+            } else {
+                LiveText(soundText, size = 11.sp, color = NuvioTheme.colors.TextSecondary, modifier = Modifier.padding(end = 6.dp))
+            }
+        }
+        val barKeys = Modifier.onPreviewKeyEvent { event ->
+            if (event.key == Key.DirectionDown) {
+                if (event.type == KeyEventType.KeyDown) paneFocus[state.focusedPane].requestFocus()
+                true
+            } else false
+        }
+        if (com.nuvio.tv.livetv.ui.ModernLook.on) {
+            // Modern Interface: the same bar at the design's width (its pills, 34 dp tall, match the board).
+            com.nuvio.tv.livetv.mui.MuiPickerHost {
+                Box(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
+                            .graphicsLayer { alpha = barAlpha }
+                            .onFocusChanged { barFocused = it.hasFocus }
+                            .multiviewPanel(panelBackground)
+                            .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+                            .then(barKeys),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        content = barContent,
+                    )
+                }
+            }
+        } else Row(
             Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
                 .graphicsLayer { alpha = barAlpha }
                 .onFocusChanged { barFocused = it.hasFocus }
                 .multiviewPanel(panelBackground, RoundedCornerShape(14.dp))
                 .padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp)
-                .onPreviewKeyEvent { event ->
-                    if (event.key == Key.DirectionDown) {
-                        if (event.type == KeyEventType.KeyDown) paneFocus[state.focusedPane].requestFocus()
-                        true
-                    } else false
-                },
-            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.padding(end = 4.dp)) {
-                LiveText(if (startOnSports) "SPORTS" else "LIVE TV", size = 9.sp, color = NuvioTheme.colors.TextSecondary)
-                LiveText("Multischermo", size = 13.sp, weight = FontWeight.ExtraBold)
-            }
-            MultiviewLayoutButton(multiviewLayoutTitle(state.layout), state.layout) { layoutOpen = true }
-            MultiviewBarDivider()
-            MultiviewChip("Streams", Modifier.focusRequester(editFocus)) {
-                editedPane = state.focusedPane
-                editorOpen = true
-            }
-            MultiviewChip(if (fullPane != null) "All panes" else "Full screen",
-                enabled = fullPane != null || paneHasVideo(state.focusedPane)) {
-                showFullScreen(if (fullPane != null) null else state.focusedPane)
-            }
-            MultiviewChip("Exit", onClick = ::exitMultiview)
-            MultiviewBarDivider()
-            LiveText(if (soundPaused) "Paused" else "Sound: P${state.focusedPane + 1}",
-                size = 11.sp, color = NuvioTheme.colors.TextSecondary, modifier = Modifier.padding(end = 6.dp))
-        }
+                .then(barKeys),
+            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+            content = barContent,
+        )
         if (soundPaused) {
-            LiveText("Riproduzione in pausa. Seleziona un riquadro per riprovare l'audio.", size = 12.sp,
+            LiveText(stringResource(R.string.iptv_multiview_playback_paused), size = 12.sp,
                 color = NuvioTheme.colors.TextSecondary,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
                     .background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 12.dp, vertical = 4.dp))
@@ -741,13 +772,18 @@ fun MultiviewScreen(
                 else {
                     viewModel.allowedChannels.value.firstOrNull { it.key == option.key }
                         ?.let {
+                            initialChannels.cancel(editedPane)
                             paneEvents.remove(editedPane)
                             session.assignChannel(editedPane, it)
                         }
                     if (!stay) editorOpen = false
                 }
             },
-            onClear = { paneEvents.remove(editedPane); session.clearPane(editedPane) },
+            onClear = {
+                initialChannels.cancel(editedPane)
+                paneEvents.remove(editedPane)
+                session.clearPane(editedPane)
+            },
             onRetry = { session.retryPane(editedPane) },
             onMakePrimary = if (state.layout.hasLargePrimary && pane != 0 &&
                 state.panes.getOrNull(pane)?.channelKey != null) {

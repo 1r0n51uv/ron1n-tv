@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.repository.AddonRepository
@@ -371,7 +372,7 @@ class SportsProbeHost @Inject constructor(
                 System.currentTimeMillis(), "Playing on this TV", playbackVerified = true,
                 frameRate = playback.measuredFps.takeIf { it in 1f..240f } ?: 0f)
             state.userPaused -> SportsProbeResult(SportsProbeStatus.UNVERIFIED, state.videoWidth, state.videoHeight,
-                System.currentTimeMillis(), "Playback paused")
+                System.currentTimeMillis(), context.getString(R.string.iptv_sports_probe_playback_paused))
             else -> null
         }
     }
@@ -379,7 +380,10 @@ class SportsProbeHost @Inject constructor(
     private fun replayAllowed(candidate: LiveChannel): Boolean {
         val sports = repository.settings.value
         if (!sports.showInSidebar) return false
-        val published = (repository.vodMatches.value.keys + repository.videoMatches.value.keys).any { id ->
+        // A Highlights & Recaps clip (and a UFC trailer) is the app's own video channel, built fresh from the league's
+        // official feeds: it is never in a game's published video list, so that list cannot be the test for it. The
+        // rules below (hidden leagues, hidden channels, parental locks) still apply.
+        val published = candidate.sourceId == SportsVideos.SOURCE_ID || (repository.vodMatches.value.keys + repository.videoMatches.value.keys).any { id ->
             val matches = SportsVideos.merge(
                 repository.vodMatches.value[id].orEmpty(), repository.videoMatches.value[id].orEmpty(),
                 sports.showHighlights, sports.showCondensed,

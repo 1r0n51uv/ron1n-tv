@@ -679,6 +679,10 @@
         <item quantity="one">%d beállítás</item>
         <item quantity="other">%d beállítás</item>
     </plurals>
+    <string name="sharing_err_dest_removed">Egy célprofilt eltávolítottak. Válaszd ki újra a célokat.</string>
+    <string name="sharing_err_profile_changed_review">Egy profil megváltozott. Nézd át újra a másolatot.</string>
+    <string name="sharing_err_dest_profile_removed">Egy célprofilt eltávolítottak.</string>
+    <string name="sharing_err_playback_backup_restore">A lejátszási beállítások biztonsági másolatát nem sikerült visszaállítani. Ellenőrizd a beállításait.</string>
     <string name="sharing_group_all">A csoport összes beállítása</string>
     <string name="sharing_group_all_note">Egyszerre módosítja a csoport összes beállítását. Az ezen a tévén maradó beállítások nem változnak.</string>
     <string name="sharing_value_mixed">Vegyes</string>
@@ -708,4 +712,7 @@
     <string name="sharing_section_choices_summary">Mely beállításokon osztoznak a profilok, és melyek szinkronizálódnak</string>
     <string name="sharing_section_profiles">Profilok</string>
     <string name="sharing_section_profiles_summary">Profilok kezelése és beállítások másolása köztük</string>
+    <string name="sharing_f_live_search_start_guide">Keresési lap a műsorújságból</string>
+    <string name="sharing_f_live_search_start_ondemand">Keresési lap az Igény szerint részből</string>
+    <string name="sharing_f_live_search_everything_catalog">A Minden tartalmazza a filmeket és sorozatokat</string>
 </resources>

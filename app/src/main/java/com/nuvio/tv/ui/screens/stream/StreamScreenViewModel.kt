@@ -955,6 +955,8 @@ class StreamScreenViewModel @Inject constructor(
                 val mode = playerSettings.streamAutoPlayMode
                 return (if (mode == StreamAutoPlayMode.MANUAL) null else pick(mode))
                     ?: pick(StreamAutoPlayMode.QUALITY_RANK)
+                    // On Demand (IPTV) non passa dalla scelta automatica: la sua copia va bene così.
+                    ?: streams.firstOrNull { !it.isExternal() }
             }
             val isUnlimitedTimeout = playerSettings.streamAutoPlayTimeoutSeconds == PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
 
@@ -1040,7 +1042,7 @@ class StreamScreenViewModel @Inject constructor(
                                 !autoSelectTriggered && !resolvedAutoPlayTarget && !autoPlayHandledForSession
                             ) {
                                 ronPick(ronGroup.streams)?.let { pick ->
-                                    Log.d(TAG, "ron1n-tv: fonte preferita ${ronSource?.name} -> ${pick.name}")
+                                    Log.i(TAG, "ron1n-tv: fonte preferita ${ronSource?.name} -> ${pick.name}")
                                     resolvedAutoPlayTarget = true
                                     autoSelectTriggered = true
                                     updateUiStateIfChanged {

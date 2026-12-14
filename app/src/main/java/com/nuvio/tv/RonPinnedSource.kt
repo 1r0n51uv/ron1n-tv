@@ -69,7 +69,9 @@ object RonPinnedSource {
                 if (grouped) repos[s.repositoryId]?.name?.takeIf { it.isNotBlank() } ?: s.name else s.name
             }
         }.getOrDefault(emptyList())
-        return (addons + plugins).filter { it.isNotBlank() }.distinct()
+        // Le copie del tuo provider IPTV (On Demand), sempre tra le scelte.
+        val onDemand = listOf(com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME)
+        return (addons + plugins + onDemand).filter { it.isNotBlank() }.distinct()
     }
 }
 

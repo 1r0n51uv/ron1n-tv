@@ -504,9 +504,11 @@ class StreamRepositoryImpl @Inject constructor(
                                 onlyScraperIds = onlyScraperIds
                             )
                         }
-                        if (continuePluginOnly) {
+                        if (continuePluginOnly || onlyScraperIds != null) {
                             // Playback pause and closing the episode list suspend ordinary
                             // plugin work. The next-episode scraper has to keep running.
+                            // ron1n-tv: anche la ricerca in una sola fonte (precarico a 3/4),
+                            // che parte mentre si guarda e resterebbe ferma fino alla fine.
                             runPlugins()
                         } else {
                             localPluginSearchPaused

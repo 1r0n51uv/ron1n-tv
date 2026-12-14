@@ -34,7 +34,13 @@ object CalendarHomeFeed {
     private var prefs: android.content.SharedPreferences? = null
     private val dismissed = HashSet<String>()
 
+    @Volatile private var appContext: Context? = null
+
+    /** ron1n-tv: i canali scelti per «In arrivo» sono cambiati: Home rimette le schede. */
+    fun channelsChanged() { _version.value++ }
+
     fun init(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("calendar_home", Context.MODE_PRIVATE)
         prefs = p
@@ -163,10 +169,12 @@ object CalendarHomeFeed {
         val r = released
         val u = upcoming
         val mv = movies
+        // ron1n-tv: i canali scelti da te, in testa a «In arrivo» (OK li apre in diretta).
+        val channelCards = appContext?.let { runCatching { RonUpcomingChannels.cards(it) }.getOrNull() }.orEmpty()
         if (r.isEmpty() && u.isEmpty() && mv.isEmpty()) {
             injected = emptySet()
             injectedMovies = emptySet()
-            return baseMain to baseUp
+            return baseMain to (channelCards + baseUp)
         }
         val native = (baseMain + baseUp).map {
             when (it) {
@@ -194,7 +202,7 @@ object CalendarHomeFeed {
             if (i < 0) outMain += item else outMain.add(i, item)
         }
         val outUp = (baseUp + addUp).sortedBy { (it as? ContinueWatchingItem.NextUp)?.info?.releaseTimestamp ?: Long.MAX_VALUE }
-        return outMain to outUp
+        return outMain to (channelCards + outUp)
     }
 
     private fun stamp(item: ContinueWatchingItem): Long = when (item) {

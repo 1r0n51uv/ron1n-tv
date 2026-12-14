@@ -27,6 +27,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -2095,28 +2096,105 @@ internal fun PlayerRuntimeController.ronPreloadNextFromSource() {
     val nextInfo = _uiState.value.nextEpisode ?: return
     if (!nextInfo.hasAired) return
     ronNextSourceVideoId = nextVideo.id
+    ronNextSourceEmpty = false
+    ronNextSourceSearch?.cancel()
     ronNextSourceJob?.cancel()
-    ronNextSourceJob = scope.async {
-        val cid = contentId
-        val source = (cid?.let { bingeGroupCacheDataStore.getPinnedSource(it) } ?: currentAddonName)
-            ?.trim()?.takeIf { it.isNotEmpty() } ?: return@async null
-        Log.d(PlayerRuntimeController.TAG, "ron1n-tv: precarico S${nextVideo.season}E${nextVideo.episode} solo da $source")
-        var last: List<AddonStreams>? = null
-        withTimeoutOrNull(RON_NEXT_SOURCE_SEARCH_MS) {
-            streamRepository.getStreamsFromAllAddons(
-                type = type,
-                videoId = nextVideo.id,
-                season = nextVideo.season,
-                episode = nextVideo.episode,
-                priorityBingeGroup = currentStreamBingeGroup,
-                contentId = cid,
-                onlySource = source
-            ).collect { result ->
-                if (result is NetworkResult.Success) last = result.data
+    val result = CompletableDeferred<List<AddonStreams>?>()
+    ronNextSourceJob = result
+    val job = scope.launch {
+        val found = try {
+            val cid = contentId
+            val source = (cid?.let { bingeGroupCacheDataStore.getPinnedSource(it) } ?: currentAddonName)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+            if (source == null) null else {
+                Log.i(PlayerRuntimeController.TAG, "ron1n-tv: precarico S${nextVideo.season}E${nextVideo.episode} solo da $source")
+                val onDemand = source == com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME
+                val search = streamRepository.getStreamsFromAllAddons(
+                    type = type,
+                    videoId = nextVideo.id,
+                    season = nextVideo.season,
+                    episode = nextVideo.episode,
+                    priorityBingeGroup = currentStreamBingeGroup,
+                    contentId = cid,
+                    onlySource = source
+                )
+                val flow = if (!onDemand) search else com.nuvio.tv.livetv.ondemand.OnDemandStreams.withOnDemand(
+                    context = context,
+                    source = search,
+                    type = type,
+                    videoId = nextVideo.id,
+                    season = nextVideo.season,
+                    episode = nextVideo.episode,
+                    title = navigationArgs.contentName ?: navigationArgs.title,
+                    year = navigationArgs.year
+                )
+                var last: List<AddonStreams>? = null
+                withTimeoutOrNull(RON_NEXT_SOURCE_SEARCH_MS) {
+                    // Basta che la fonte abbia risposto: non serve aspettare il resto.
+                    flow.takeWhile { r ->
+                        if (r is NetworkResult.Success) {
+                            last = r.data
+                            r.data.none { it.addonName.equals(source, ignoreCase = true) && it.streams.isNotEmpty() }
+                        } else true
+                    }.collect { }
+                }
+                last?.filter { it.addonName.equals(source, ignoreCase = true) && it.streams.isNotEmpty() }
+                    ?.takeIf { it.isNotEmpty() }
+                    .also { Log.i(PlayerRuntimeController.TAG, "ron1n-tv: precarico da $source: ${it?.sumOf { g -> g.streams.size } ?: 0} flussi") }
             }
+        } catch (e: CancellationException) {
+            result.complete(null)
+            throw e
+        } catch (_: Exception) {
+            null
         }
-        last?.filter { it.addonName.equals(source, ignoreCase = true) && it.streams.isNotEmpty() }
-            ?.takeIf { it.isNotEmpty() }
+        result.complete(found)
+        // Niente nella fonte: si fa subito il precarico normale, così la fine dell'episodio non
+        // deve cercare da zero.
+        if (found == null && ronNextSourceJob === result) {
+            ronNextSourceEmpty = true
+            nextEpisodePreloadTriggered = false
+            preloadNextEpisodeSources()
+        }
+    }
+    ronNextSourceSearch = job
+    job.invokeOnCompletion { if (!result.isCompleted) result.complete(null) }
+}
+
+/**
+ * ron1n-tv: la fonte si è fermata troppe volte in poco tempo. Si passa alla successiva tra quelle
+ * già trovate per questo episodio (prima un'altra fonte, poi un altro link della stessa), dalla
+ * stessa posizione. Se non ce ne sono si apre l'elenco delle fonti.
+ */
+internal fun PlayerRuntimeController.ronOnFrequentStalls() {
+    if (isInBackground || isReleasingPlayer || contentType.equals("cloud", ignoreCase = true)) return
+    if (streamFallbackJob?.isActive == true || debridResolveJob?.isActive == true) return
+    val type = contentType ?: return
+    val videoId = currentVideoId ?: return
+    val failedUrl = currentStreamUrl
+    val failedSource = currentAddonName
+    scope.launch {
+        val cached = runCatching {
+            streamRepository.getCachedStreamsFromAllAddons(type, videoId, currentSeason, currentEpisode)
+        }.getOrNull().orEmpty()
+        val candidates = cached.flattenInSearchOrder().filter {
+            !it.isExternal() && it.getStreamUrl() != null && it.getStreamUrl() != failedUrl && !it.isTorrent()
+        }
+        val next = candidates.firstOrNull { !it.addonName.equals(failedSource, ignoreCase = true) }
+            ?: candidates.firstOrNull()
+        if (currentStreamUrl != failedUrl) return@launch
+        if (next == null) {
+            android.widget.Toast.makeText(context, "La fonte si ferma spesso: scegline un'altra", android.widget.Toast.LENGTH_LONG).show()
+            showSourcesPanel()
+            return@launch
+        }
+        Log.i(PlayerRuntimeController.TAG, "ron1n-tv: troppe fermate su $failedSource: passo a ${next.addonName}")
+        android.widget.Toast.makeText(
+            context,
+            "La fonte ${failedSource.orEmpty()} si ferma spesso: passo a ${next.addonName}",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        switchToSourceStream(next)
     }
 }
 
@@ -2131,7 +2209,7 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
     val nextInfo = _uiState.value.nextEpisode ?: return
     if (!nextInfo.hasAired) return
     // ron1n-tv: c'è già la ricerca nella sola fonte: niente ricerca in tutte le altre.
-    if (ronNextSourceVideoId == nextVideo.id && ronNextSourceJob != null) {
+    if (ronNextSourceVideoId == nextVideo.id && ronNextSourceJob != null && !ronNextSourceEmpty) {
         nextEpisodePreloadTriggered = true
         return
     }
@@ -2157,6 +2235,8 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
 }
 
 internal fun PlayerRuntimeController.cancelNextEpisodePreload() {
+    ronNextSourceSearch?.cancel()
+    ronNextSourceSearch = null
     ronNextSourceJob?.cancel()
     ronNextSourceJob = null
     ronNextSourceVideoId = null
@@ -2401,8 +2481,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         qualityRules = playerSettings.streamQualityRules,
                         lowQualityGroups = playerSettings.streamLowQualityGroups
                     )
+                    // On Demand (IPTV) non passa dalla scelta automatica: la sua copia va bene così.
+                    ?: ronStreams.firstOrNull { !it.isExternal() }
                 if (ronCandidate != null) {
-                    Log.d(PlayerRuntimeController.TAG, "ron1n-tv: episodio successivo dalla stessa fonte: ${ronCandidate.addonName}")
+                    Log.i(PlayerRuntimeController.TAG, "ron1n-tv: episodio successivo dalla stessa fonte: ${ronCandidate.addonName}")
                     lastSuccessData = ronData
                     recordSelection(ronCandidate)
                 }

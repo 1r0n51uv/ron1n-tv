@@ -1461,6 +1461,29 @@ internal fun LiveTvSettingsContent(
                         s.autoBackupChannel,
                         { update { it.copy(autoBackupChannel = !it.autoBackupChannel) } }
                     )
+                    // ron1n-tv: anche quando il canale non si interrompe ma si ferma di continuo.
+                    var ronLiveStall by androidx.compose.runtime.remember {
+                        androidx.compose.runtime.mutableStateOf(com.nuvio.tv.RonStallGuard.liveEnabled(context))
+                    }
+                    var ronChannelsDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    SettingsToggleRow(
+                        "Canali in «In arrivo»",
+                        "Scegli tra i preferiti i canali da avere in Home: OK li apre in diretta",
+                        com.nuvio.tv.livetv.calendar.RonUpcomingChannels.keys(context).isNotEmpty(),
+                        { ronChannelsDialog = true }
+                    )
+                    if (ronChannelsDialog) {
+                        com.nuvio.tv.livetv.calendar.RonUpcomingChannelsDialog(onDismiss = { ronChannelsDialog = false })
+                    }
+                    SettingsToggleRow(
+                        "Cambia canale se si blocca spesso",
+                        "TV in diretta: dopo ${com.nuvio.tv.RonStallGuard.STALLS} fermate in ${com.nuvio.tv.RonStallGuard.WINDOW_MS / 60_000} minuti si passa da soli a un canale di riserva",
+                        ronLiveStall,
+                        {
+                            ronLiveStall = !ronLiveStall
+                            com.nuvio.tv.RonStallGuard.setLiveEnabled(context, ronLiveStall)
+                        }
+                    )
                 }
             }
 

@@ -2715,6 +2715,7 @@ class LiveTvPlaybackController @Inject constructor(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (pendingProviderTune?.isActive == true) return
+            ronWatchStalls(playbackState)
             _state.value = _state.value.copy(
                 isBuffering = playbackState == Player.STATE_BUFFERING,
                 error = if (playbackState == Player.STATE_READY) null else _state.value.error,
@@ -3054,6 +3055,34 @@ class LiveTvPlaybackController @Inject constructor(
     private var switchingToBackup = false
     /** When the channel playing froze recently (not counting it never starting). */
     private val recentStalls = ArrayDeque<Long>()
+
+    // ron1n-tv: un canale che si ferma troppe volte in poco tempo passa a quello di riserva.
+    private val ronStall = com.nuvio.tv.RonStallGuard.Tracker()
+    private var ronStallKey: String? = null
+    private var ronStallReady = false
+
+    private fun ronWatchStalls(playbackState: Int) {
+        val key = currentChannel?.key
+        if (key != ronStallKey) {
+            ronStallKey = key
+            ronStallReady = false
+            ronStall.reset()
+        }
+        if (key == null || _shiftStartedAt.value != null) return
+        when (playbackState) {
+            Player.STATE_BUFFERING -> if (ronStallReady) ronStall.onBufferingStarted()
+            Player.STATE_READY -> {
+                if (!ronStallReady) { ronStallReady = true; return }
+                if (ronStall.onBufferingEnded() && com.nuvio.tv.RonStallGuard.liveEnabled(context)) {
+                    currentChannel?.let { ch ->
+                        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("ron1n-tv: ${ch.name} si ferma di continuo")
+                        tryChannelBackup(ch, "si ferma di continuo")
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
 
     private fun tryChannelBackup(ch: LiveChannel, why: String, allowStationBackup: Boolean = true): Boolean {
         if (switchingToBackup) return false

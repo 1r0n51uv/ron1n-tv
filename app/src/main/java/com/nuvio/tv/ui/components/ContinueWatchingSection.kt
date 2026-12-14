@@ -1277,12 +1277,29 @@ fun ContinueWatchingOptionsDialog(
                 }
             }
 
-            // ron1n-tv: la fonte da cui riprendere questo titolo.
+            // ron1n-tv: la fonte da cui riprendere questo titolo (un canale scelto per «In arrivo»
+            // invece si può togliere da lì).
             when (item) {
                 is ContinueWatchingItem.InProgress ->
                     com.nuvio.tv.RonPinnedSourceButton(item.progress.contentId, item.progress.contentType, onDismiss)
-                is ContinueWatchingItem.NextUp ->
+                is ContinueWatchingItem.NextUp -> if (com.nuvio.tv.livetv.calendar.RonUpcomingChannels.isChannelCard(item.info.contentId)) {
+                    val ronCtx = androidx.compose.ui.platform.LocalContext.current
+                    Button(
+                        onClick = {
+                            com.nuvio.tv.livetv.calendar.RonUpcomingChannels.remove(ronCtx, item.info.videoId)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.colors(
+                            containerColor = NuvioTheme.colors.BackgroundCard,
+                            contentColor = NuvioTheme.colors.TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Togli da «In arrivo»")
+                    }
+                } else {
                     com.nuvio.tv.RonPinnedSourceButton(item.info.contentId, item.info.contentType, onDismiss)
+                }
             }
 
             if (item.canMarkWatched()) {

@@ -285,6 +285,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             playbackIssueReportRequestVersion.incrementAndGet()
             playbackAnalyticsDiagnostics.reset()
             rebufferCount = 0
+            ronStall.reset()
             rebufferTotalMs = 0L
             rebufferStartedAtMs = 0L
             _uiState.update {
@@ -1428,6 +1429,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         // Accumulate time spent rebuffering; closed out on any non-buffering state.
                         if (playbackState == Player.STATE_BUFFERING) {
                             if (hasRenderedFirstFrame && rebufferStartedAtMs == 0L) {
+                                if (suppressBufferingUiForSeek) ronStall.onSeek() else ronStall.onBufferingStarted()
                                 rebufferCount += 1
                                 rebufferStartedAtMs = SystemClock.elapsedRealtime()
                                 playbackAnalyticsDiagnostics.onRebufferStarted(this@apply, rebufferCount)
@@ -1444,6 +1446,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                             rebufferTotalMs += lastRebufferMs
                             rebufferStartedAtMs = 0L
                             playbackAnalyticsDiagnostics.onRebufferEnded(this@apply, rebufferTotalMs, lastRebufferMs)
+                            // ron1n-tv: troppe fermate in poco tempo: si passa alla fonte successiva.
+                            if (ronStall.onBufferingEnded() && com.nuvio.tv.RonStallGuard.vodEnabled(context)) {
+                                ronOnFrequentStalls()
+                            }
                         }
 
                         if (isScrubbingModeActive) {

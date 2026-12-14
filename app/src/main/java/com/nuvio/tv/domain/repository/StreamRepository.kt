@@ -34,7 +34,9 @@ interface StreamRepository {
         priorityBingeGroup: String? = null,
         preferredPluginOnly: Boolean = false,
         continuePluginOnly: Boolean = false,
-        contentId: String? = null
+        contentId: String? = null,
+        /** ron1n-tv: cerca solo in questa fonte (nome dell'addon o del plugin come tra le fonti). */
+        onlySource: String? = null
     ): Flow<NetworkResult<List<AddonStreams>>>
 
     /**

@@ -21,6 +21,7 @@ import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -705,16 +706,16 @@ private fun PlayerRuntimeController.applyStreamMetadata(stream: Stream) {
     currentVideoWidth = null
     currentVideoHeight = null
     currentVideoBitrate = null
-    persistBingeGroup(stream.behaviorHints?.bingeGroup, stream.behaviorHints?.filename, stream.infoHash)
+    persistBingeGroup(stream.behaviorHints?.bingeGroup, stream.behaviorHints?.filename, stream.infoHash, stream.addonName)
 }
 
 // Persist binge group per content so subsequent episode plays
 // (from CW, Details, or next-episode) can reuse the same source group.
-private fun PlayerRuntimeController.persistBingeGroup(bingeGroup: String?, filename: String? = null, infoHash: String? = null) {
+private fun PlayerRuntimeController.persistBingeGroup(bingeGroup: String?, filename: String? = null, infoHash: String? = null, sourceName: String? = null) {
     val cid = contentId
     if (cid != null) {
         scope.launch(kotlinx.coroutines.NonCancellable) {
-            bingeGroupCacheDataStore.replace(cid, bingeGroup, filename, infoHash)
+            bingeGroupCacheDataStore.replace(cid, bingeGroup, filename, infoHash, sourceName)
         }
     }
 }
@@ -2082,12 +2083,58 @@ internal suspend fun PlayerRuntimeController.resolveDirectDebridStreamIfNeeded(
  * Results are stored in [StreamSearchSessionCache] so that the subsequent
  * [playNextEpisode] call hits the cache and plays instantly.
  */
+/**
+ * ron1n-tv: cerca l'episodio successivo solo nella fonte fissata per il titolo o, se non c'è,
+ * in quella da cui si sta guardando. Parte una volta per episodio successivo (da 3/4).
+ */
+internal fun PlayerRuntimeController.ronPreloadNextFromSource() {
+    val nextVideo = nextEpisodeVideo ?: return
+    if (ronNextSourceVideoId == nextVideo.id && ronNextSourceJob != null) return
+    val type = contentType ?: return
+    if (type.equals("cloud", ignoreCase = true)) return
+    val nextInfo = _uiState.value.nextEpisode ?: return
+    if (!nextInfo.hasAired) return
+    ronNextSourceVideoId = nextVideo.id
+    ronNextSourceJob?.cancel()
+    ronNextSourceJob = scope.async {
+        val cid = contentId
+        val source = (cid?.let { bingeGroupCacheDataStore.getPinnedSource(it) } ?: currentAddonName)
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: return@async null
+        Log.d(PlayerRuntimeController.TAG, "ron1n-tv: precarico S${nextVideo.season}E${nextVideo.episode} solo da $source")
+        var last: List<AddonStreams>? = null
+        withTimeoutOrNull(RON_NEXT_SOURCE_SEARCH_MS) {
+            streamRepository.getStreamsFromAllAddons(
+                type = type,
+                videoId = nextVideo.id,
+                season = nextVideo.season,
+                episode = nextVideo.episode,
+                priorityBingeGroup = currentStreamBingeGroup,
+                contentId = cid,
+                onlySource = source
+            ).collect { result ->
+                if (result is NetworkResult.Success) last = result.data
+            }
+        }
+        last?.filter { it.addonName.equals(source, ignoreCase = true) && it.streams.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+    }
+}
+
+/** ron1n-tv: quanto si cerca nella sola fonte e quanto la fine dell'episodio aspetta quella ricerca. */
+private const val RON_NEXT_SOURCE_SEARCH_MS = 45_000L
+private const val RON_NEXT_SOURCE_WAIT_MS = 20_000L
+
 internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
     if (nextEpisodePreloadTriggered) return
     val nextVideo = nextEpisodeVideo ?: return
     val type = contentType ?: return
     val nextInfo = _uiState.value.nextEpisode ?: return
     if (!nextInfo.hasAired) return
+    // ron1n-tv: c'è già la ricerca nella sola fonte: niente ricerca in tutte le altre.
+    if (ronNextSourceVideoId == nextVideo.id && ronNextSourceJob != null) {
+        nextEpisodePreloadTriggered = true
+        return
+    }
 
     nextEpisodePreloadTriggered = true
     nextEpisodePreloadJob?.cancel()
@@ -2110,6 +2157,9 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
 }
 
 internal fun PlayerRuntimeController.cancelNextEpisodePreload() {
+    ronNextSourceJob?.cancel()
+    ronNextSourceJob = null
+    ronNextSourceVideoId = null
     nextEpisodePreloadJob?.cancel()
     nextEpisodePreloadJob = null
     nextEpisodePreloadTriggered = false
@@ -2321,9 +2371,47 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 searchSettled.complete(Unit)
             }
 
+            // ron1n-tv: prima la fonte fissata o in uso, cercata da sola a 3/4 dell'episodio.
+            // Se lì c'è l'episodio non si cercano le altre fonti; se no si fa la ricerca normale.
+            val ronData = ronNextSourceJob?.takeIf { ronNextSourceVideoId == nextVideo.id }?.let { job ->
+                runCatching { withTimeoutOrNull(RON_NEXT_SOURCE_WAIT_MS) { job.await() } }.getOrNull()
+            }
+            if (ronData != null) {
+                val ronStreams = ronData.flattenInSearchOrder()
+                val ronCandidate = tryBingeGroupOnly(ronData) ?: tryFilenameOnly(ronData)
+                    ?: StreamAutoPlaySelector.selectAutoPlayStream(
+                        streams = ronStreams,
+                        mode = if (effectiveMode == StreamAutoPlayMode.MANUAL) StreamAutoPlayMode.FIRST_STREAM else effectiveMode,
+                        regexPattern = effectiveRegex,
+                        source = StreamAutoPlaySource.ALL_SOURCES,
+                        installedAddonNames = installedAddonOrder.toSet(),
+                        selectedAddons = emptySet(),
+                        selectedPlugins = emptySet(),
+                        qualityRules = playerSettings.streamQualityRules,
+                        lowQualityGroups = playerSettings.streamLowQualityGroups
+                    )
+                    ?: StreamAutoPlaySelector.selectAutoPlayStream(
+                        streams = ronStreams,
+                        mode = StreamAutoPlayMode.QUALITY_RANK,
+                        regexPattern = "",
+                        source = StreamAutoPlaySource.ALL_SOURCES,
+                        installedAddonNames = installedAddonOrder.toSet(),
+                        selectedAddons = emptySet(),
+                        selectedPlugins = emptySet(),
+                        qualityRules = playerSettings.streamQualityRules,
+                        lowQualityGroups = playerSettings.streamLowQualityGroups
+                    )
+                if (ronCandidate != null) {
+                    Log.d(PlayerRuntimeController.TAG, "ron1n-tv: episodio successivo dalla stessa fonte: ${ronCandidate.addonName}")
+                    lastSuccessData = ronData
+                    recordSelection(ronCandidate)
+                }
+            }
+
             val timeoutSeconds = playerSettings.streamAutoPlayTimeoutSeconds
 
             val continuingPlugin = scraperIdFromPluginBingeGroup(currentStreamBingeGroup) != null
+            if (!autoSelectTriggered) {
             val innerJob = launch {
                 com.nuvio.tv.livetv.ondemand.OnDemandStreams.withOnDemand(
                     // Live TV fork: your provider's next episode (📡 On Demand) is a candidate too.
@@ -2413,6 +2501,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     lastSuccessData?.let { data -> trySelectStream(data)?.let { recordSelection(it) } }
                 }
                 innerJob.cancel()
+            }
             }
 
             val resolveRun = selectedStream?.let { selected ->

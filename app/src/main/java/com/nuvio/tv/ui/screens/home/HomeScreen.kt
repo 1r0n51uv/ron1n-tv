@@ -572,7 +572,9 @@ fun HomeScreen(
                 posterOptionsTarget = null
             },
             onRemoveFromHome = playlist?.let { p -> { posterOptionsTarget = null; p.removeFromHome() } },
-            removeLabel = if (playlist?.removeIsContinue == true) R.string.livetv_home_remove_continue else R.string.livetv_home_remove_home
+            removeLabel = if (playlist?.removeIsContinue == true) R.string.livetv_home_remove_continue else R.string.livetv_home_remove_home,
+            pinContentId = item.id.takeIf { playlist == null && (isSeries || isMovie) },
+            pinContentType = item.apiType
         )
     }
 
@@ -826,7 +828,10 @@ private fun HomePosterOptionsDialog(
     onToggleWatched: () -> Unit,
     /** Live TV fork: On Demand cards can be taken off Home (or off Continue Watching). */
     onRemoveFromHome: (() -> Unit)? = null,
-    removeLabel: Int = R.string.livetv_home_remove_home
+    removeLabel: Int = R.string.livetv_home_remove_home,
+    /** ron1n-tv: il titolo per «Fonte preferita». */
+    pinContentId: String? = null,
+    pinContentType: String? = null
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
@@ -850,6 +855,10 @@ private fun HomePosterOptionsDialog(
             )
         ) {
             Text(stringResource(R.string.cw_action_go_to_details))
+        }
+
+        if (pinContentId != null && pinContentType != null) {
+            com.nuvio.tv.RonPinnedSourceButton(pinContentId, pinContentType, onDismiss)
         }
 
         onRemoveFromHome?.let { remove ->

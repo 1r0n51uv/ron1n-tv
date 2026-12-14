@@ -1277,6 +1277,14 @@ fun ContinueWatchingOptionsDialog(
                 }
             }
 
+            // ron1n-tv: la fonte da cui riprendere questo titolo.
+            when (item) {
+                is ContinueWatchingItem.InProgress ->
+                    com.nuvio.tv.RonPinnedSourceButton(item.progress.contentId, item.progress.contentType, onDismiss)
+                is ContinueWatchingItem.NextUp ->
+                    com.nuvio.tv.RonPinnedSourceButton(item.info.contentId, item.info.contentType, onDismiss)
+            }
+
             if (item.canMarkWatched()) {
                 Button(
                     onClick = onMarkWatched,

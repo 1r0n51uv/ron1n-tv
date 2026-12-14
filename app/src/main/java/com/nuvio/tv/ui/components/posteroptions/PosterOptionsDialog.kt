@@ -65,7 +65,10 @@ fun PosterOptionsDialog(
     onBell: () -> Unit = {},
     /** Live TV fork: one more option (On Demand's "Fix Match"), when offered. */
     extraLabel: String? = null,
-    onExtra: () -> Unit = {}
+    onExtra: () -> Unit = {},
+    /** ron1n-tv: il titolo per «Fonte preferita». */
+    pinContentId: String? = null,
+    pinContentType: String? = null
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
@@ -89,6 +92,10 @@ fun PosterOptionsDialog(
             )
         ) {
             Text(stringResource(R.string.cw_action_go_to_details))
+        }
+
+        if (pinContentId != null && pinContentType != null) {
+            com.nuvio.tv.RonPinnedSourceButton(pinContentId, pinContentType, onDismiss)
         }
 
         Button(
@@ -310,7 +317,9 @@ fun PosterOptionsHost(
             onExtra = {
                 controller.dismiss()
                 onExtra()
-            }
+            },
+            pinContentId = target.id.takeIf { it.isNotBlank() },
+            pinContentType = target.apiType
         )
     }
 

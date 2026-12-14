@@ -126,9 +126,10 @@ class StreamRepositoryImpl @Inject constructor(
         priorityBingeGroup: String?,
         preferredPluginOnly: Boolean,
         continuePluginOnly: Boolean,
-        contentId: String?
+        contentId: String?,
+        onlySource: String?
     ): Flow<NetworkResult<List<AddonStreams>>> = flow {
-        val sourceConfiguration = captureSourceConfiguration()
+        val sourceConfiguration = captureSourceConfiguration().onlySource(onlySource)
         val isNativeServerRequest = serverStreams.isNativeRequest(videoId)
         val requestKey = buildStreamSearchRequestKey(
             sourceConfiguration,
@@ -138,7 +139,8 @@ class StreamRepositoryImpl @Inject constructor(
             episode,
             preferredPluginOnly,
             continuePluginOnly,
-            priorityBingeGroup
+            priorityBingeGroup,
+            onlySource
         )
 
         emitAll(
@@ -157,7 +159,7 @@ class StreamRepositoryImpl @Inject constructor(
                     hasCompatiblePlugins = !isNativeServerRequest &&
                         sourceConfiguration.pluginsEnabled &&
                         sourceConfiguration.enabledScrapers.any { scraper -> scraper.supportsType(type) },
-                    serverSources = if (continuePluginOnly) {
+                    serverSources = if (continuePluginOnly || onlySource != null) {
                         emptyList()
                     } else {
                         serverStreams.sources(type, videoId, season, episode, forceRefresh,
@@ -167,7 +169,8 @@ class StreamRepositoryImpl @Inject constructor(
                     preferredPluginOnly = preferredPluginOnly,
                     continuePluginOnly = continuePluginOnly,
                     contentId = contentId,
-                    attempt = attempt
+                    attempt = attempt,
+                    onlyScraperIds = onlySource?.let { sourceConfiguration.enabledScrapers.map { s -> s.id }.toSet() }
                 )
             }.map { result ->
                 // Cached results predate releases tried since: label and arrange them on every delivery.
@@ -196,7 +199,8 @@ class StreamRepositoryImpl @Inject constructor(
         episode: Int?,
         preferredPluginOnly: Boolean = false,
         continuePluginOnly: Boolean = false,
-        priorityBingeGroup: String? = null
+        priorityBingeGroup: String? = null,
+        onlySource: String? = null
     ): StreamSearchRequestKey = StreamSearchRequestKey(
         profileId = sourceConfiguration.profileId,
         type = type.lowercase(),
@@ -216,6 +220,7 @@ class StreamRepositoryImpl @Inject constructor(
             serverRevision = serverStreams.revision
         ),
         searchMode = when {
+            onlySource != null -> "ron1nOnly:$onlySource"
             continuePluginOnly -> "continuePluginOnly"
             preferredPluginOnly -> "preferredPluginOnly"
             else -> ""
@@ -258,6 +263,23 @@ class StreamRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * ron1n-tv: la configurazione ridotta alla sola fonte indicata (addon con quel nome, plugin il
+     * cui nome tra le fonti è quello). Usenet resta solo se è proprio quella la fonte.
+     */
+    private fun StreamSourceConfigurationSnapshot.onlySource(name: String?): StreamSourceConfigurationSnapshot {
+        val wanted = name?.trim()?.takeIf { it.isNotEmpty() } ?: return this
+        val repositoriesById = pluginRepositories.associateBy { it.id }
+        val usenetName = usenetSources.customAddonName.ifBlank { BuiltInUsenetService.GROUP_NAME }
+        return copy(
+            addons = addons.filter { it.displayName.equals(wanted, ignoreCase = true) },
+            enabledScrapers = enabledScrapers.filter {
+                it.pluginAddonName(groupPluginsByRepository, repositoriesById).equals(wanted, ignoreCase = true)
+            },
+            usenetSources = if (usenetName.equals(wanted, ignoreCase = true)) usenetSources else UsenetSourceConfiguration()
+        )
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun fetchStreamsFromAllSources(
         type: String,
@@ -273,7 +295,8 @@ class StreamRepositoryImpl @Inject constructor(
         preferredPluginOnly: Boolean,
         continuePluginOnly: Boolean,
         contentId: String? = null,
-        attempt: StreamSearchAttempt
+        attempt: StreamSearchAttempt,
+        onlyScraperIds: Set<String>? = null
     ): Flow<NetworkResult<List<AddonStreams>>> = flow {
         emit(NetworkResult.Loading)
 
@@ -477,7 +500,8 @@ class StreamRepositoryImpl @Inject constructor(
                                 priorityBingeGroup = priorityBingeGroup,
                                 preferredPluginOnly = preferredPluginOnly,
                                 resultChannel = resultChannel,
-                                onRequestFailure = { attempt("plugins") }
+                                onRequestFailure = { attempt("plugins") },
+                                onlyScraperIds = onlyScraperIds
                             )
                         }
                         if (continuePluginOnly) {
@@ -712,7 +736,8 @@ class StreamRepositoryImpl @Inject constructor(
         priorityBingeGroup: String?,
         preferredPluginOnly: Boolean,
         resultChannel: Channel<StreamSourceUpdate>,
-        onRequestFailure: () -> Unit
+        onRequestFailure: () -> Unit,
+        onlyScraperIds: Set<String>? = null
     ) {
         // Check if plugins are enabled
         if (!pluginManager.pluginsEnabled.first()) {
@@ -737,7 +762,8 @@ class StreamRepositoryImpl @Inject constructor(
                 season = season,
                 episode = episode,
                 priorityBingeGroup = priorityBingeGroup,
-                preferredPluginOnly = preferredPluginOnly
+                preferredPluginOnly = preferredPluginOnly,
+                onlyScraperIds = onlyScraperIds
             ).collect { (scraper, results) ->
                 if (results.isNotEmpty()) {
                     val addonName = scraper.pluginAddonName(groupByRepository, repositoriesById)

@@ -84,6 +84,8 @@ import javax.inject.Inject
 
 private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
+/** ron1n-tv: quanto Riprendi aspetta la fonte preferita prima di prenderne un'altra. */
+private const val RON_SOURCE_WAIT_MS = 25_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -529,6 +531,11 @@ class StreamScreenViewModel @Inject constructor(
             listQualityRules = playerSettings.streamQualityRules
             listLowQuality = playerSettings.streamLowQualityGroups
             listOrder = null
+            // ron1n-tv: la fonte da usare per questo titolo, quella fissata (pressione lunga) o
+            // l'ultima da cui lo si è guardato. Riprendi aspetta lei prima di prendere altro.
+            val ronSource = if (manualSelection || downloadMode || recovering) null
+                else contentId?.let { bingeGroupCacheDataStore.preferredSource(it) }
+            val ronLastSource = if (ronSource?.pinned == true) contentId?.let { bingeGroupCacheDataStore.getLastSource(it) } else null
             if (manualSelection) {
                 directAutoPlayModeInitializedForSession = true
                 directAutoPlayFlowEnabledForSession = false
@@ -548,6 +555,10 @@ class StreamScreenViewModel @Inject constructor(
                     if (hasBingeGroup) {
                         directAutoPlayFlowEnabledForSession = true
                     }
+                }
+                // ron1n-tv: con una fonte fissata si parte da sola anche in modalità manuale.
+                if (!directAutoPlayFlowEnabledForSession && ronSource?.pinned == true) {
+                    directAutoPlayFlowEnabledForSession = true
                 }
                 directAutoPlayModeInitializedForSession = true
             }
@@ -586,7 +597,10 @@ class StreamScreenViewModel @Inject constructor(
                 val cached = streamLinkCacheDataStore.getValid(
                     contentKey = streamCacheKey,
                     maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
-                )
+                )?.takeUnless { c ->
+                    // ron1n-tv: il link salvato di un'altra fonte non scavalca quella fissata.
+                    ronSource?.pinned == true && !c.addonName.equals(ronSource?.name, ignoreCase = true)
+                }
                 // A Usenet release opens again like a chosen result, with today's providers, unless
                 // it has failed since or no provider is enabled; the list then shows as usual.
                 val cachedUsenet = cached?.nzbUrl?.let { nzbUrl ->
@@ -686,10 +700,13 @@ class StreamScreenViewModel @Inject constructor(
             autoPlayInstalledAddonNames = installedAddonOrder.toSet()
             val directDebridSourceNames = emptyList<String>()
             val directDebridAvailable = false
-            val persistedBingeGroup = if (!downloadMode && playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
+            val persistedBingeGroup = (if (!downloadMode && playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
                 playerSettings.streamAutoPlayReuseBingeGroup) {
                 contentId?.let { bingeGroupCacheDataStore.get(it) }
-            } else null
+            } else null)?.takeUnless {
+                // ron1n-tv: il gruppo salvato è di un'altra fonte rispetto a quella fissata.
+                ronSource?.pinned == true && !ronLastSource.equals(ronSource?.name, ignoreCase = true)
+            }
             currentSearchPriorityBingeGroup = persistedBingeGroup
             val persistedFilename = if (persistedBingeGroup != null) {
                 contentId?.let { bingeGroupCacheDataStore.getFilename(it) }
@@ -917,6 +934,28 @@ class StreamScreenViewModel @Inject constructor(
             var autoSelectTriggered = false
             var timeoutElapsed = false
             var debridPreparationLaunched = false
+            // ron1n-tv: completato quando la fonte preferita ha risposto (o la ricerca è finita).
+            val ronSourceArrived = CompletableDeferred<Unit>()
+
+            fun ronPick(streams: List<Stream>): Stream? {
+                persistedBingeGroup?.let { group ->
+                    StreamAutoPlaySelector.selectBingeGroupMatch(streams, group)?.let { return it }
+                }
+                fun pick(mode: StreamAutoPlayMode) = StreamAutoPlaySelector.selectAutoPlayStream(
+                    streams = streams,
+                    mode = mode,
+                    regexPattern = playerSettings.streamAutoPlayRegex,
+                    source = com.nuvio.tv.data.local.StreamAutoPlaySource.ALL_SOURCES,
+                    installedAddonNames = installedAddonOrder.toSet(),
+                    selectedAddons = emptySet(),
+                    selectedPlugins = emptySet(),
+                    qualityRules = playerSettings.streamQualityRules,
+                    lowQualityGroups = playerSettings.streamLowQualityGroups
+                )
+                val mode = playerSettings.streamAutoPlayMode
+                return (if (mode == StreamAutoPlayMode.MANUAL) null else pick(mode))
+                    ?: pick(StreamAutoPlayMode.QUALITY_RANK)
+            }
             val isUnlimitedTimeout = playerSettings.streamAutoPlayTimeoutSeconds == PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
 
             fun launchDirectDebridPreparationIfNeeded(streamGroups: List<AddonStreams>) {
@@ -992,6 +1031,24 @@ class StreamScreenViewModel @Inject constructor(
                             lastSuccessData = result.data
                             applySuccess(result.data, isAllLoaded = false)
                             if (!downloadMode) launchDirectDebridPreparationIfNeeded(result.data)
+
+                            // ron1n-tv: appena risponde la fonte preferita si parte da lì.
+                            val ronGroup = ronSource?.let { s ->
+                                result.data.firstOrNull { it.addonName.equals(s.name, ignoreCase = true) && it.streams.isNotEmpty() }
+                            }
+                            if (ronGroup != null && directFlowActive &&
+                                !autoSelectTriggered && !resolvedAutoPlayTarget && !autoPlayHandledForSession
+                            ) {
+                                ronPick(ronGroup.streams)?.let { pick ->
+                                    Log.d(TAG, "ron1n-tv: fonte preferita ${ronSource?.name} -> ${pick.name}")
+                                    resolvedAutoPlayTarget = true
+                                    autoSelectTriggered = true
+                                    updateUiStateIfChanged {
+                                        it.copy(autoPlayStream = pick, showDirectAutoPlayOverlay = true)
+                                    }
+                                }
+                            }
+                            if (ronGroup != null) ronSourceArrived.complete(Unit)
 
                             if (autoSelectTriggered || resolvedAutoPlayTarget || autoPlayHandledForSession) {
                                 // Already resolved — nothing more to do.
@@ -1112,7 +1169,10 @@ class StreamScreenViewModel @Inject constructor(
                 }
             }
 
-            streamLoadInner.invokeOnCompletion { collectionCompleted.complete(Unit) }
+            streamLoadInner.invokeOnCompletion {
+                collectionCompleted.complete(Unit)
+                ronSourceArrived.complete(Unit)
+            }
 
             // Timeout semantics:
             // - 0 (instant): timeoutElapsed immediately, first addon response
@@ -1125,6 +1185,11 @@ class StreamScreenViewModel @Inject constructor(
             val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
             if (!downloadMode && PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
                 delay(timeoutMs)
+            }
+            // ron1n-tv: con una fonte preferita non si prende la prima che arriva: si aspetta lei,
+            // finché risponde, finisce la ricerca o passano RON_SOURCE_WAIT_MS.
+            if (ronSource != null && directFlowActive && !downloadMode) {
+                kotlinx.coroutines.withTimeoutOrNull(RON_SOURCE_WAIT_MS) { ronSourceArrived.await() }
             }
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
@@ -2187,7 +2252,7 @@ class StreamScreenViewModel @Inject constructor(
 
     private suspend fun persistBingeGroupForPlayback(playbackInfo: StreamPlaybackInfo) {
         val cid = playbackInfo.contentId?.takeIf { it.isNotBlank() } ?: return
-        bingeGroupCacheDataStore.replace(cid, playbackInfo.bingeGroup, playbackInfo.filename, playbackInfo.infoHash)
+        bingeGroupCacheDataStore.replace(cid, playbackInfo.bingeGroup, playbackInfo.filename, playbackInfo.infoHash, playbackInfo.addonName)
     }
 
     fun persistBingeGroupForStream(stream: Stream) {
@@ -2196,7 +2261,7 @@ class StreamScreenViewModel @Inject constructor(
         val fn = stream.behaviorHints?.filename
         val ih = stream.infoHash
         viewModelScope.launch {
-            bingeGroupCacheDataStore.replace(cid, bg, fn, ih)
+            bingeGroupCacheDataStore.replace(cid, bg, fn, ih, stream.addonName)
         }
     }
 

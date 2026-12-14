@@ -392,6 +392,11 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
 
     val effectiveDuration = effectiveDurationEarly
 
+    // ron1n-tv: a 3/4 dell'episodio si cerca il successivo solo nella fonte fissata o in uso.
+    if (effectiveDuration > 0L && positionMs >= effectiveDuration * 3 / 4) {
+        ronPreloadNextFromSource()
+    }
+
     // Preload: start fetching sources for next episode before the button appears.
     if (preloadNextEpisodeSourcesSetting && !nextEpisodePreloadTriggered && state.nextEpisode != null) {
         val preloadLeadMs = maxOf(streamAutoPlayTimeoutSecondsSetting.toLong() * 1_000L, 10_000L)

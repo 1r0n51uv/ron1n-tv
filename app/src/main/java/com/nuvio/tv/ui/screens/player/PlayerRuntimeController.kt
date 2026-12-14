@@ -574,6 +574,9 @@ class PlayerRuntimeController(
     internal var nextEpisodeVideo: Video? = null
     internal var nextEpisodePreloadJob: Job? = null
     internal var nextEpisodePreloadTriggered: Boolean = false
+    // ron1n-tv: precarico dell'episodio successivo dalla sola fonte fissata o in uso (da 3/4).
+    internal var ronNextSourceJob: kotlinx.coroutines.Deferred<List<com.nuvio.tv.domain.model.AddonStreams>?>? = null
+    internal var ronNextSourceVideoId: String? = null
     internal var userPausedManually = false
 
     @Volatile

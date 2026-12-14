@@ -71,7 +71,9 @@ class PluginManager {
         season: Int? = null,
         episode: Int? = null,
         priorityBingeGroup: String? = null,
-        preferredPluginOnly: Boolean = false
+        preferredPluginOnly: Boolean = false,
+        /** ron1n-tv: solo questi plugin (una ricerca ristretta a una fonte). */
+        onlyScraperIds: Set<String>? = null
     ): Flow<Pair<ScraperInfo, List<LocalScraperResult>>> = emptyFlow()
 
     suspend fun executeScraper(

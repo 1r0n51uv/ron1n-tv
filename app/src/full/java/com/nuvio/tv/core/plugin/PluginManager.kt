@@ -778,9 +778,12 @@ class PluginManager @Inject constructor(
         season: Int? = null,
         episode: Int? = null,
         priorityBingeGroup: String? = null,
-        preferredPluginOnly: Boolean = false
+        preferredPluginOnly: Boolean = false,
+        /** ron1n-tv: solo questi plugin (una ricerca ristretta a una fonte). */
+        onlyScraperIds: Set<String>? = null
     ): Flow<Pair<ScraperInfo, List<LocalScraperResult>>> = channelFlow {
         val enabledList = enabledScrapers.first().filter { it.supportsType(mediaType) }
+            .filter { onlyScraperIds == null || it.id in onlyScraperIds }
         
         if (enabledList.isEmpty() || !dataStore.pluginsEnabled.first()) {
             return@channelFlow

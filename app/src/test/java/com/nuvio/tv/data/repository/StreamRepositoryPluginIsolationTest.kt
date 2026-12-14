@@ -557,7 +557,9 @@ class StreamRepositoryPluginIsolationTest {
                 },
                 networkRecovery = mockk {
                     every { generation } returns networkGeneration
-                }
+                },
+                // ron1n-tv: fonti torrent attive (il filtro delle Impostazioni rapide non toglie nulla).
+                ronTorrentSettings = mockk(relaxed = true)
             ),
             api = api,
             tmdbService = tmdbService,

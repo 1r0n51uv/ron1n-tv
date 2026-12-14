@@ -27,31 +27,31 @@ object RonStallGuard {
     /** Conta le fermate di un flusso. Una fermata appena dopo un salto (seek) non conta. */
     class Tracker {
         private val stalls = ArrayDeque<Long>()
-        private var startedAt = 0L
+        private var startedAt: Long? = null
         private var ignoreUntil = 0L
 
         fun reset() {
             stalls.clear()
-            startedAt = 0L
+            startedAt = null
             ignoreUntil = 0L
         }
 
         /** Dopo un salto il caricamento è voluto: per qualche secondo non si conta. */
         fun onSeek(now: Long = SystemClock.elapsedRealtime()) {
             ignoreUntil = now + 5_000L
-            startedAt = 0L
+            startedAt = null
         }
 
         fun onBufferingStarted(now: Long = SystemClock.elapsedRealtime()) {
             if (now < ignoreUntil) return
-            if (startedAt == 0L) startedAt = now
+            if (startedAt == null) startedAt = now
         }
 
         /** true quando si è arrivati alla soglia (e si riparte a contare da zero). */
         fun onBufferingEnded(now: Long = SystemClock.elapsedRealtime()): Boolean {
-            val start = startedAt
-            startedAt = 0L
-            if (start == 0L || now - start < MIN_STALL_MS) return false
+            val start = startedAt ?: return false
+            startedAt = null
+            if (now - start < MIN_STALL_MS) return false
             stalls.addLast(now)
             while (stalls.isNotEmpty() && now - stalls.first() > WINDOW_MS) stalls.removeFirst()
             if (stalls.size < STALLS) return false

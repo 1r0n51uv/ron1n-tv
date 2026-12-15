@@ -474,10 +474,34 @@ internal fun HomeViewModel.loadCatalogPipeline(
 ) {
     val loadJob = viewModelScope.launch {
         var hasCountedCompletion = false
+        val supportsSkip = catalog.supportsExtra("skip")
+        val skipStep = catalog.skipStep()
+        // ron1n-tv: on a full load, Home first shows the catalog as it was last downloaded (read
+        // from disk, outside the network permit so it never queues behind slow add-ons), then asks
+        // the add-on again unless that copy is only a few minutes old.
+        var shownFromSnapshot = false
+        if (!isRefresh) {
+            val cached = runCatching {
+                catalogRepository.getCachedCatalog(
+                    addonBaseUrl = addon.baseUrl,
+                    addonId = addon.id,
+                    addonName = addon.displayName,
+                    catalogId = catalog.id,
+                    catalogName = com.nuvio.tv.RonCatalogNames.it(catalog.name), // ron1n-tv
+                    type = catalog.apiType,
+                    skipStep = skipStep,
+                    supportsSkip = supportsSkip
+                )
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            if (cached != null && generation == catalogLoadGeneration) {
+                applyLoadedCatalogRow(addon, catalog, cached.row, mergeIntoShown = false, countCompletion = true)
+                hasCountedCompletion = true
+                shownFromSnapshot = true
+                if (com.nuvio.tv.data.local.CatalogSnapshotStore.isFresh(cached.ageMs)) return@launch
+            }
+        }
         catalogLoadSemaphore.withPermit {
             if (generation != catalogLoadGeneration) return@withPermit
-            val supportsSkip = catalog.supportsExtra("skip")
-            val skipStep = catalog.skipStep()
             Log.d(
                 HomeViewModel.TAG,
                 "Loading home catalog addonId=${addon.id} addonName=${addon.name} type=${catalog.apiType} catalogId=${catalog.id} catalogName=${catalog.name} supportsSkip=$supportsSkip skipStep=$skipStep"
@@ -496,44 +520,16 @@ internal fun HomeViewModel.loadCatalogPipeline(
                 if (generation != catalogLoadGeneration) return@collect
                 when (result) {
                     is NetworkResult.Success -> {
-                        val key = catalogKey(
-                            addonId = addon.id,
-                            type = catalog.apiType,
-                            catalogId = catalog.id
+                        applyLoadedCatalogRow(
+                            addon,
+                            catalog,
+                            result.data,
+                            mergeIntoShown = isRefresh || shownFromSnapshot,
+                            countCompletion = !hasCountedCompletion,
+                            requestedByUser = requestedByUser,
+                            forceReplace = forceReplace
                         )
-                        if (!isRefresh || !mergeRefreshedCatalogRow(key, result.data, requestedByUser, forceReplace)) {
-                            replaceCatalogRow(key, result.data)
-                        }
-                        // Trigger MDBList batch for newly loaded catalog data.
-                        onCatalogRowItemsChanged(key)
-                        // Remove placeholder descriptor now that real data is available
-                        synchronized(catalogStateLock) {
-                            placeholderDescriptors.removeAll { it.catalogKey == key }
-                        }
-                        if (!hasCountedCompletion) {
-                            pendingCatalogLoads = (pendingCatalogLoads - 1).coerceAtLeast(0)
-                            hasCountedCompletion = true
-                        }
-                        Log.d(
-                            HomeViewModel.TAG,
-                            "Home catalog loaded addonId=${addon.id} type=${catalog.apiType} catalogId=${catalog.id} items=${result.data.items.size} pending=$pendingCatalogLoads"
-                        )
-                        if (pendingCatalogLoads == 0) {
-                            catalogsLoadInProgress = false
-                        }
-                        // Batch updates: only trigger a UI rebuild when all
-                        // eager catalogs have completed, or let the debounce
-                        // in scheduleUpdateCatalogRows coalesce intermediate
-                        // arrivals.  When pending == 0 we always flush.
-                        if (pendingCatalogLoads == 0) {
-                            scheduleUpdateCatalogRows()
-                        } else if (!hasRenderedFirstCatalog) {
-                            // First content arriving — show it quickly so the
-                            // user sees something beyond placeholders.
-                            scheduleUpdateCatalogRows()
-                        }
-                        // Otherwise, let the next completion or the final
-                        // pendingCatalogLoads==0 trigger the update.
+                        hasCountedCompletion = true
                     }
                     is NetworkResult.Error -> {
                         val errorKey = catalogKey(
@@ -569,6 +565,59 @@ internal fun HomeViewModel.loadCatalogPipeline(
         }
     }
     registerCatalogLoadJob(loadJob)
+}
+
+/**
+ * Puts a loaded catalog row on Home. [mergeIntoShown] merges into a row already on screen (a
+ * return to Home, or the add-on's answer after the saved copy) instead of replacing it, so the
+ * cards under the focus ring stay where they are.
+ */
+private fun HomeViewModel.applyLoadedCatalogRow(
+    addon: Addon,
+    catalog: CatalogDescriptor,
+    row: CatalogRow,
+    mergeIntoShown: Boolean,
+    countCompletion: Boolean,
+    requestedByUser: Boolean = false,
+    forceReplace: Boolean = false
+) {
+    val key = catalogKey(
+        addonId = addon.id,
+        type = catalog.apiType,
+        catalogId = catalog.id
+    )
+    if (!mergeIntoShown || !mergeRefreshedCatalogRow(key, row, requestedByUser, forceReplace)) {
+        replaceCatalogRow(key, row)
+    }
+    // Trigger MDBList batch for newly loaded catalog data.
+    onCatalogRowItemsChanged(key)
+    // Remove placeholder descriptor now that real data is available
+    synchronized(catalogStateLock) {
+        placeholderDescriptors.removeAll { it.catalogKey == key }
+    }
+    if (countCompletion) {
+        pendingCatalogLoads = (pendingCatalogLoads - 1).coerceAtLeast(0)
+    }
+    Log.d(
+        HomeViewModel.TAG,
+        "Home catalog loaded addonId=${addon.id} type=${catalog.apiType} catalogId=${catalog.id} items=${row.items.size} pending=$pendingCatalogLoads"
+    )
+    if (pendingCatalogLoads == 0) {
+        catalogsLoadInProgress = false
+    }
+    // Batch updates: only trigger a UI rebuild when all
+    // eager catalogs have completed, or let the debounce
+    // in scheduleUpdateCatalogRows coalesce intermediate
+    // arrivals.  When pending == 0 we always flush.
+    if (pendingCatalogLoads == 0) {
+        scheduleUpdateCatalogRows()
+    } else if (!hasRenderedFirstCatalog) {
+        // First content arriving — show it quickly so the
+        // user sees something beyond placeholders.
+        scheduleUpdateCatalogRows()
+    }
+    // Otherwise, let the next completion or the final
+    // pendingCatalogLoads==0 trigger the update.
 }
 
 internal fun HomeViewModel.loadMoreCatalogItemsPipeline(catalogId: String, addonId: String, type: String) {

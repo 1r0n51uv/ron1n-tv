@@ -52,10 +52,11 @@ class ContinueWatchingClickActionTest {
     }
 
     @Test
-    fun `details always opens details`() {
-        for (item in listOf(inProgress, nextUp(hasAired = true), nextUp(hasAired = false))) {
+    fun `details opens details for next episodes but resumes what was started`() {
+        for (item in listOf(nextUp(hasAired = true), nextUp(hasAired = false))) {
             assertTrue(ContinueWatchingClickAction.DETAILS.opensDetails(item))
         }
+        assertFalse(ContinueWatchingClickAction.DETAILS.opensDetails(inProgress))
     }
 
     @Test

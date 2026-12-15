@@ -114,9 +114,11 @@ val ContinueWatchingItem.shuffleFocusKey: String?
         is ContinueWatchingItem.NextUp -> "cw_shuffle_${info.contentId}"
     }
 
+// ron1n-tv: riprendere un titolo già iniziato apre sempre il player, qualunque sia l'impostazione
+// «Alla selezione»: i dettagli restano per gli episodi successivi (quelli non ancora iniziati).
 fun ContinueWatchingClickAction.opensDetails(item: ContinueWatchingItem): Boolean = when (this) {
     ContinueWatchingClickAction.STREAM -> false
-    ContinueWatchingClickAction.DETAILS -> true
+    ContinueWatchingClickAction.DETAILS -> item is ContinueWatchingItem.NextUp
     ContinueWatchingClickAction.DETAILS_FOR_UPCOMING -> item is ContinueWatchingItem.NextUp && !item.info.hasAired
 }
 

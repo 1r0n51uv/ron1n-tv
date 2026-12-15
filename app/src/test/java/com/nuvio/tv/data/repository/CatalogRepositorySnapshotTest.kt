@@ -31,7 +31,9 @@ class CatalogRepositorySnapshotTest {
         every { customPosterUrlPattern } returns flowOf("")
         every { customPosterEnabledScreens } returns flowOf(emptySet())
     }
-    private val repository = CatalogRepositoryImpl(
+    private val repository by lazy { newRepository() }
+
+    private fun newRepository() = CatalogRepositoryImpl(
         context = mockk<Context>(relaxed = true),
         api = api,
         layoutPreferenceDataStore = preferences,

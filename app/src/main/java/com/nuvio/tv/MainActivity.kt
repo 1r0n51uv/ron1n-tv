@@ -481,6 +481,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         com.nuvio.tv.RonStart.mark("MainActivity.onCreate start")
         installSplashScreen()
         com.nuvio.tv.RonStart.step("MainActivity super.onCreate") { super.onCreate(savedInstanceState) }
+        RonAppStatus.watchNetwork(this) // ron1n-tv: wifi barrato al posto del logo senza internet
         // Modern Interface: known before the first frame is composed, so nothing draws in the classic look first.
         runCatching {
             com.nuvio.tv.livetv.ui.ModernLook.detectAvailable(this)
@@ -2098,26 +2099,36 @@ private fun LegacySidebarScaffold(
                                     }
                                 }
                             } else {
-                                BrandWordmark(
-                                    contentDescription = stringResource(R.string.app_name),
+                                RonStatusLogo(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = RON_SIDEBAR_ICON_X - 4.dp)
-                                        .height(42.dp),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
-                                )
+                                        .height(42.dp)
+                                ) {
+                                    BrandWordmark(
+                                        contentDescription = stringResource(R.string.app_name),
+                                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                                    )
+                                }
                             }
                         }
                     } else {
                         // ron1n-tv: chiusa, in alto c'è il nostro logo.
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(R.drawable.ron1n_mark),
-                            contentDescription = stringResource(R.string.app_name),
+                        // Mentre la Home carica: spinner rosso; senza internet: wifi barrato rosso.
+                        RonStatusLogo(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(start = RON_SIDEBAR_ICON_X - 4.dp, top = 30.dp)
-                                .size(32.dp)
-                        )
+                                .size(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(R.drawable.ron1n_mark),
+                                contentDescription = stringResource(R.string.app_name),
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
 
                     // Live TV fork: every page in one menu. Slimmer items, a thin line between

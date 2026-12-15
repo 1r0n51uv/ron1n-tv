@@ -54,65 +54,14 @@ object PlayerNextEpisodeRules {
                 (durationMs <= 0L || it.startTime * 1_000.0 < durationMs)
         }
 
+        // ron1n-tv: con i tempi dei titoli di coda (IntroDB o capitoli) la scheda del prossimo
+        // episodio compare sempre all'inizio dei titoli, come salta intro e riepilogo, anche se dopo
+        // i titoli c'è ancora qualcosa (prima, con una coda breve, non compariva affatto).
         if (outroSegments.isNotEmpty()) {
             if (durationMs <= 0L) return false
-
-            // Use the same post-credits detection as the skip-credits button so
-            // the next-episode card never appears over a post-credits scene.
-            val latestOutro = outroSegments.maxByOrNull { it.endTime }
-            val postCreditsScene = latestOutro?.followingPostCreditsScene(skipIntervals, durationMs)
-
-            if (postCreditsScene != null) {
-                val sceneEndMs = (postCreditsScene.endTime * 1_000.0).toLong()
-                    .coerceAtMost(durationMs)
-                val userTriggerMs = userThresholdPositionMs(
-                    durationMs, thresholdMode, thresholdPercent, thresholdMinutesBeforeEnd
-                )
-                val isHeuristic = postCreditsScene.provider == "heuristic"
-                val sceneDurationMs = sceneEndMs - (postCreditsScene.startTime * 1_000.0).toLong()
-                val userThresholdFromEndMs = durationMs - userTriggerMs
-                return if (isHeuristic && sceneDurationMs < userThresholdFromEndMs) {
-                    // Short heuristic scene (shorter than user threshold window):
-                    // card is not needed - autoplay will handle it at playback end.
-                    false
-                } else if (isHeuristic) {
-                    positionMs >= userTriggerMs
-                } else {
-                    positionMs >= maxOf(sceneEndMs, userTriggerMs)
-                }
-            }
-
-            val latestOutroEndMs = (outroSegments.maxOf { it.endTime } * 1_000.0).toLong()
-            val postOutroGapMs = durationMs - latestOutroEndMs
-
-            // Calculate the user's configured threshold as milliseconds from end.
-            val userThresholdMs = when (thresholdMode) {
-                NextEpisodeThresholdMode.PERCENTAGE -> {
-                    val clampedPercent = thresholdPercent.coerceIn(97f, 100f)
-                    ((1.0 - clampedPercent / 100.0) * durationMs).toLong()
-                }
-                NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
-                    val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
-                    (clampedMinutes * 60_000f).toLong()
-                }
-            }
-
-            return if (postOutroGapMs > userThresholdMs) {
-                when (thresholdMode) {
-                    NextEpisodeThresholdMode.PERCENTAGE -> {
-                        val clampedPercent = thresholdPercent.coerceIn(97f, 100f)
-                        (positionMs.toDouble() / durationMs.toDouble()) >= (clampedPercent / 100.0)
-                    }
-                    NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
-                        val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
-                        val remainingMs = durationMs - positionMs
-                        remainingMs <= (clampedMinutes * 60_000f).toLong()
-                    }
-                }
-            } else {
-                // Outro ends close to the file end — fire at earliest outro start.
-                positionMs / 1_000.0 >= outroSegments.minOf { it.startTime }
-            }
+            // Solo titoli nella seconda metà: un capitolo «finale» all'inizio non è la fine dell'episodio.
+            val endCredits = outroSegments.filter { it.startTime * 1_000.0 >= durationMs / 2.0 }
+            if (endCredits.isNotEmpty()) return positionMs / 1_000.0 >= endCredits.minOf { it.startTime }
         }
 
         // Fallback to the settings threshold when no outro data exists.
@@ -174,20 +123,4 @@ object PlayerNextEpisodeRules {
 
     /** How close to the duration MPV treats as the end of the file. */
     const val NEAR_END_MS = 500L
-
-    private fun userThresholdPositionMs(
-        durationMs: Long,
-        thresholdMode: NextEpisodeThresholdMode,
-        thresholdPercent: Float,
-        thresholdMinutesBeforeEnd: Float,
-    ): Long = when (thresholdMode) {
-        NextEpisodeThresholdMode.PERCENTAGE -> {
-            val clampedPercent = thresholdPercent.coerceIn(97f, 100f)
-            kotlin.math.ceil(durationMs * (clampedPercent / 100.0)).toLong()
-        }
-        NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
-            val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
-            durationMs - (clampedMinutes * 60_000f).toLong()
-        }
-    }
 }

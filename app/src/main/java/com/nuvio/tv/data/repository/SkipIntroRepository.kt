@@ -28,12 +28,8 @@ data class SkipInterval(
 )
 
 internal fun IntroDbSegmentsResponse.toSkipIntervals(movie: Boolean): List<SkipInterval> {
-    if (!movie) return listOfNotNull(
-        intro.toSkipIntervalOrNull("intro"),
-        recap.toSkipIntervalOrNull("recap"),
-        outro.toSkipIntervalOrNull("outro")
-    )
-    val credits = outro.toSkipIntervalOrNull("movie-credits")
+    // ron1n-tv: anche per gli episodi si usa la scena dopo i titoli di IntroDB (prima solo per i film).
+    val credits = outro.toSkipIntervalOrNull(if (movie) "movie-credits" else "outro")
     val scene = postCredits.toSkipIntervalOrNull("post-credits")
     // Skipping credits must not also skip the post-credits scene.
     val safeCredits = if (credits != null && scene != null &&
@@ -41,6 +37,12 @@ internal fun IntroDbSegmentsResponse.toSkipIntervals(movie: Boolean): List<SkipI
     ) {
         credits.copy(endTime = scene.startTime).takeIf { it.endTime > it.startTime }
     } else credits
+    if (!movie) return listOfNotNull(
+        intro.toSkipIntervalOrNull("intro"),
+        recap.toSkipIntervalOrNull("recap"),
+        safeCredits,
+        scene
+    )
     return listOfNotNull(safeCredits, scene)
 }
 

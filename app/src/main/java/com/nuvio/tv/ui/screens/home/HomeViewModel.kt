@@ -260,7 +260,12 @@ class HomeViewModel @Inject constructor(
     internal val activeCatalogLoadJobs = mutableSetOf<Job>()
     internal var activeCatalogLoadSignature: String? = null
     internal var catalogLoadGeneration: Long = 0L
+    // ron1n-tv: la barra laterale mostra uno spinner al posto del logo mentre la Home carica.
     internal var catalogsLoadInProgress: Boolean = false
+        set(value) {
+            field = value
+            com.nuvio.tv.RonAppStatus.setHomeLoading(value)
+        }
     internal data class TruncatedRowCacheEntry(
         val sourceRow: CatalogRow,
         val truncatedRow: CatalogRow
@@ -1290,6 +1295,7 @@ class HomeViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        com.nuvio.tv.RonAppStatus.setHomeLoading(false)
         startupAuthNoticeJob?.cancel()
         posterStatusReconcileJob?.cancel()
         movieWatchedBatchJob?.cancel()

@@ -205,8 +205,25 @@ class PlayerNextEpisodeRulesTest {
     }
 
     @Test
-    fun `a short heuristic tail after an outro shows no card`() {
-        assertFalse(shouldShowWithOutro(positionMs = 2_540_000L, durationMs = 2_550_000L))
+    fun `a short tail after an outro still shows the card from the outro start`() {
+        assertFalse(shouldShowWithOutro(positionMs = 2_505_000L, durationMs = 2_550_000L))
+        assertTrue(shouldShowWithOutro(positionMs = 2_506_000L, durationMs = 2_550_000L))
+        assertTrue(shouldShowWithOutro(positionMs = 2_540_000L, durationMs = 2_550_000L))
+    }
+
+    @Test
+    fun `a long scene after the outro still shows the card from the outro start`() {
+        assertFalse(shouldShowWithOutro(positionMs = 2_505_000L, durationMs = 2_700_000L))
+        assertTrue(shouldShowWithOutro(positionMs = 2_506_000L, durationMs = 2_700_000L))
+    }
+
+    @Test
+    fun `an outro well before the end shows the card at the outro start, not at the threshold`() {
+        val intervals = listOf(outro(startSec = 2_400.0, endSec = 2_460.0))
+        assertFalse(shouldShow(positionMs = 2_399_000L, durationMs = 2_600_000L, skipIntervals = intervals,
+            mode = NextEpisodeThresholdMode.PERCENTAGE, percent = 99f, minutesBeforeEnd = 1f))
+        assertTrue(shouldShow(positionMs = 2_400_000L, durationMs = 2_600_000L, skipIntervals = intervals,
+            mode = NextEpisodeThresholdMode.PERCENTAGE, percent = 99f, minutesBeforeEnd = 1f))
     }
 
     private fun awayFromEnd(positionMs: Long, durationMs: Long) =

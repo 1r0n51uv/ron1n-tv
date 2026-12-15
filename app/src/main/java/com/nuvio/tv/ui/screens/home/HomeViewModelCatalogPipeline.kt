@@ -404,6 +404,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
 
         val eagerCatalogs = eagerHomeCatalogs + heroOnlyCatalogs
         pendingCatalogLoads = eagerCatalogs.size
+        if (eagerCatalogs.isEmpty()) catalogsLoadInProgress = false // ron1n-tv: niente da caricare, niente spinner
         eagerCatalogs.forEach { (addon, catalog) ->
             loadCatalogPipeline(addon, catalog, generation)
         }

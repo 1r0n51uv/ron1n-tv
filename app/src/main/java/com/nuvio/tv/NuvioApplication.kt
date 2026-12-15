@@ -118,15 +118,16 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             return
         }
         // Set the sharing policy and device defaults before Hilt creates app services.
+        com.nuvio.tv.RonStart.mark("Application.onCreate start")
         val sharingPrefs=getSharedPreferences("settings_sharing",MODE_PRIVATE)
         com.nuvio.tv.settings.sharing.SharingPolicy.install(sharingPrefs.getString(com.nuvio.tv.settings.sharing.SharingPolicy.KEY,null)) {
             sharingPrefs.edit().putString(com.nuvio.tv.settings.sharing.SharingPolicy.KEY,it).commit()
         }
-        MemoryBudget.init(this)
-        com.nuvio.tv.livetv.sports.SportsLeagueLogos.install(this)
-        com.nuvio.tv.core.player.PlaybackDeviceSupport.init(this)
-        super.onCreate()
-        CustomInjection.inject(this)
+        com.nuvio.tv.RonStart.step("MemoryBudget.init") { MemoryBudget.init(this) }
+        com.nuvio.tv.RonStart.step("SportsLeagueLogos.install") { com.nuvio.tv.livetv.sports.SportsLeagueLogos.install(this) }
+        com.nuvio.tv.RonStart.step("PlaybackDeviceSupport.init") { com.nuvio.tv.core.player.PlaybackDeviceSupport.init(this) }
+        com.nuvio.tv.RonStart.step("Hilt (grafo dell'app)") { super.onCreate() }
+        com.nuvio.tv.RonStart.step("CustomInjection.inject") { CustomInjection.inject(this) }
         com.nuvio.tv.settings.sharing.SharingPolicy.bindAccount(
             { sharingAuth.currentUserId.orEmpty() },
             { account -> sharingPrefs.getString(com.nuvio.tv.settings.sharing.SharingPolicy.KEY+"_"+account,null) },
@@ -135,8 +136,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             sharingAuth.authState.collect { com.nuvio.tv.settings.sharing.SharingPolicy.ensureAccount() }
         }
         registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
-        SentryInitializer.start(this, sentrySettingsDataStore)
-        PluginRuntimeHooks.onApplicationCreate(this)
+        com.nuvio.tv.RonStart.step("SentryInitializer.start") { SentryInitializer.start(this, sentrySettingsDataStore) }
+        com.nuvio.tv.RonStart.step("PluginRuntimeHooks.onApplicationCreate") { PluginRuntimeHooks.onApplicationCreate(this) }
         // Live TV fork: VPN progress lines go into the start-up report.
         com.nuvio.vpn.android.VpnPlaybackProtection.diagnostics =
             java.util.function.Consumer { line -> com.nuvio.tv.livetv.model.LiveTvLoadReport.add(line) }
@@ -147,19 +148,20 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // Live TV fork: let go of guide hours and pictures not on screen when memory runs short.
         com.nuvio.tv.livetv.data.MemoryPressure.start(this)
         // The DNS setting (Live TV settings), before any Live TV or player request.
-        com.nuvio.tv.livetv.data.ForkDns.init(this)
-        androidTvChannelSyncService.start()
-        serverUserStateProjection.start()
+        com.nuvio.tv.RonStart.step("ForkDns.init") { com.nuvio.tv.livetv.data.ForkDns.init(this) }
+        com.nuvio.tv.RonStart.step("androidTvChannelSyncService.start") { androidTvChannelSyncService.start() }
+        com.nuvio.tv.RonStart.step("serverUserStateProjection.start") { serverUserStateProjection.start() }
         // Live TV fork: adult On Demand titles never stay in Continue watching.
-        onDemandAdultGuard.start()
+        com.nuvio.tv.RonStart.step("onDemandAdultGuard.start") { onDemandAdultGuard.start() }
         // ron1n-tv: cataloghi italiani in Home (una volta sola).
-        ronItalianCatalogs.start()
+        com.nuvio.tv.RonStart.step("ronItalianCatalogs.start") { ronItalianCatalogs.start() }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)
             .getString("locale_tag", null)
         // ron1n-tv: italiano (Italia) se non è mai stata scelta una lingua: testi, date e numeri all'italiana.
         LocaleCache.localeTag = tag ?: "it-IT"
+        com.nuvio.tv.RonStart.mark("Application.onCreate end")
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

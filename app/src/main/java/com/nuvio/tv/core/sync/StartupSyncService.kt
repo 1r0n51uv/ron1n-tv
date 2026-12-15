@@ -169,6 +169,7 @@ class StartupSyncService @Inject constructor(
     }
 
     fun requestSyncNow(includeProfileSettings: Boolean = true) {
+        com.nuvio.tv.RonStart.repeated("StartupSyncService.requestSyncNow")
         forceSyncRequested = true
         forceSyncIncludesProfileSettings = forceSyncIncludesProfileSettings || includeProfileSettings
         when (val state = authManager.authState.value) {

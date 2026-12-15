@@ -120,8 +120,9 @@ internal fun HomeViewModel.loadDisabledHomeCatalogPreferencePipeline() {
     viewModelScope.launch {
         layoutPreferenceDataStore.disabledHomeCatalogKeys.collectLatest { keys ->
             val newKeys = keys.toSet()
-            if (newKeys == disabledHomeCatalogKeys) return@collectLatest
+            if (disabledHomeCatalogKeysKnown && newKeys == disabledHomeCatalogKeys) return@collectLatest
             disabledHomeCatalogKeys = newKeys
+            disabledHomeCatalogKeysKnown = true
             rebuildCatalogOrder(addonsCache)
             if (addonsCache.isNotEmpty()) {
                 loadAllCatalogsPipeline(addonsCache)
@@ -182,6 +183,13 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     addons: List<Addon>,
     forceReload: Boolean = false
 ) {
+    // ron1n-tv: the hidden-rows preference used to arrive after the add-ons on a cold start, so
+    // Home started loading without it and then threw that load away and started again. Read it
+    // first, so the first load is already the right one.
+    if (!disabledHomeCatalogKeysKnown) {
+        disabledHomeCatalogKeys = layoutPreferenceDataStore.disabledHomeCatalogKeys.first().toSet()
+        disabledHomeCatalogKeysKnown = true
+    }
     val signature = buildHomeCatalogLoadSignature(addons)
     val hasActiveLoads = synchronized(activeCatalogLoadJobs) { activeCatalogLoadJobs.any { it.isActive } }
     if (!forceReload &&
@@ -389,6 +397,7 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
             }
         }
 
+        com.nuvio.tv.RonStart.repeated("Home: caricamento cataloghi")
         Log.d(HomeViewModel.TAG,
             "Lazy loading: eager=${eagerHomeCatalogs.size} lazy=${lazyHomeCatalogs.size}"
         )
@@ -595,6 +604,7 @@ private fun HomeViewModel.applyLoadedCatalogRow(
     synchronized(catalogStateLock) {
         placeholderDescriptors.removeAll { it.catalogKey == key }
     }
+    com.nuvio.tv.RonStart.once("Home: prima riga")
     if (countCompletion) {
         pendingCatalogLoads = (pendingCatalogLoads - 1).coerceAtLeast(0)
     }

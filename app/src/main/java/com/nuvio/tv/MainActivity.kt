@@ -478,8 +478,9 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
     @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.nuvio.tv.RonStart.mark("MainActivity.onCreate start")
         installSplashScreen()
-        super.onCreate(savedInstanceState)
+        com.nuvio.tv.RonStart.step("MainActivity super.onCreate") { super.onCreate(savedInstanceState) }
         // Modern Interface: known before the first frame is composed, so nothing draws in the classic look first.
         runCatching {
             com.nuvio.tv.livetv.ui.ModernLook.detectAvailable(this)
@@ -496,7 +497,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         lifecycleScope.launch { runCatching { com.nuvio.tv.livetv.startup.LiveTvPreload.start(this@MainActivity) } }
         // Live TV fork: Home drawn (see AppSettled): Sports' first scores round and the Calendar's
         // first look-ups wait for it, so they don't land while Home is still loading.
-        runCatching { fullyDrawnReporter.addOnReportDrawnListener { com.nuvio.tv.livetv.startup.AppSettled.markDrawn() } }
+        runCatching { fullyDrawnReporter.addOnReportDrawnListener { com.nuvio.tv.livetv.startup.AppSettled.markDrawn(); com.nuvio.tv.RonStart.once("Home disegnata (reportFullyDrawn)") } }
         // Live TV fork: "Open the App On" kept where the first screen can read it instantly.
         lifecycleScope.launch {
             runCatching {
@@ -516,19 +517,19 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
             }
         }
         // Live TV fork: scheduled recordings (sets their alarms; series look for new airings).
-        runCatching { liveTvRecordingScheduler.start() }
+        com.nuvio.tv.RonStart.step("liveTvRecordingScheduler.start") { runCatching { liveTvRecordingScheduler.start() } }
         // Live TV fork: the Calendar (your shows' new episodes, for Home and the Calendar page).
-        runCatching {
+        com.nuvio.tv.RonStart.step("Calendar") { runCatching {
             com.nuvio.tv.livetv.calendar.CalendarHomeFeed.init(this)
             calendarRepository.start()
-        }
+        } }
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
 
         // Wire the Activity-level launcher to the tracker
         externalPlaybackTracker.activityLauncher = externalPlayerLauncher
 
-        PluginRuntimeHooks.onActivityCreate(this)
+        com.nuvio.tv.RonStart.step("PluginRuntimeHooks.onActivityCreate") { PluginRuntimeHooks.onActivityCreate(this) }
 
         window?.decorView?.post {
             val snapshot = com.nuvio.tv.core.player.DisplayCapabilities.detect(this)
@@ -552,8 +553,10 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         val launchEpisode = intent?.getIntExtra("episode", -1)?.takeIf { it >= 0 }
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
         captureDeepLinkIntent(intent)
+        com.nuvio.tv.RonStart.mark("MainActivity.onCreate end")
 
         setContent {
+            com.nuvio.tv.RonStart.once("prima composizione")
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
             var startupSession by remember { mutableIntStateOf(0) }
             // Triggered immediately on profile click (before system confirms selection).
@@ -1657,6 +1660,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
     }
 
                     LaunchedEffect(startupDestination, startupLoadingState) {
+                        com.nuvio.tv.RonStart.mark("schermata di avvio: $startupDestination")
                         if (startupDestination == StartupDestination.Content) {
                             startupLoadingState.complete = true
                         }

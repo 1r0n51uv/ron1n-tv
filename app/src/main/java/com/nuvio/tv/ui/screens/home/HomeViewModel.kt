@@ -248,6 +248,8 @@ class HomeViewModel @Inject constructor(
     internal var emptyLiveRowKeys: Set<String> = emptySet()
     internal var homeCatalogOrderKeys: List<String> = emptyList()
     internal var disabledHomeCatalogKeys: Set<String> = emptySet()
+    // ron1n-tv: true once the saved hidden-rows preference has been read (see loadAllCatalogsPipeline).
+    internal var disabledHomeCatalogKeysKnown = false
     internal var followAddonsOrderEnabled: Boolean = false
     internal var customCatalogTitles: Map<String, String> = emptyMap()
     internal var currentHeroCatalogKeys: List<String> = emptyList()
@@ -388,6 +390,7 @@ class HomeViewModel @Inject constructor(
         get() = trailerPreviewAudioUrlsState
 
     init {
+        com.nuvio.tv.RonStart.once("HomeViewModel creato")
         viewModelScope.launch {
             layoutPreferenceDataStore.focusedPosterTrailerContinueInDetails.collect { enabled ->
                 continueTrailerInDetails = enabled

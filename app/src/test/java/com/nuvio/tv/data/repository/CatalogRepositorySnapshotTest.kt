@@ -31,13 +31,14 @@ class CatalogRepositorySnapshotTest {
         every { customPosterUrlPattern } returns flowOf("")
         every { customPosterEnabledScreens } returns flowOf(emptySet())
     }
-    private val repository = CatalogRepositoryImpl(
+    // Lazy: the TemporaryFolder rule creates its folder only after the test class is built.
+    private val repository by lazy { CatalogRepositoryImpl(
         context = mockk<Context>(relaxed = true),
         api = api,
         layoutPreferenceDataStore = preferences,
         serverCatalog = mockk(relaxed = true),
         snapshots = CatalogSnapshotStore(folder.root, moshi) { System.currentTimeMillis() }
-    )
+    ) }
 
     private fun answer(json: String) {
         val response = moshi.adapter(CatalogResponseDto::class.java).fromJson(json)!!

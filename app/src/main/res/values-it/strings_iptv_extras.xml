@@ -25,11 +25,11 @@
     <string name="iptv_backup_restore_confirm_title">"Ripristinare questo backup?"</string>
     <string name="iptv_backup_restore_confirm_message">"Salvato il %1$s su %2$s. Sostituisce la configurazione Live TV di questa TV. Con Setup Sync attivo cambiano anche le altre TV."</string>
     <string name="iptv_backup_restore_confirm_button">"Ripristina"</string>
-    <string name="iptv_backup_not_a_backup">"Questo non è un file di backup di Nuvio + IPTV (.nptv)."</string>
+    <string name="iptv_backup_not_a_backup">"Questo non è un file di backup di ron1n tv (.nptv)."</string>
     <string name="iptv_backup_private_note">"Il file di backup contiene gli accessi delle tue playlist. Tienilo privato."</string>
     <string name="iptv_backup_phone_steps">"1. Collega il telefono alla stessa rete Wi-Fi di questa TV.\n2. Scansiona il codice con la fotocamera del telefono.\n3. Salva il backup o scegli un file di backup da inviare qui."</string>
     <string name="iptv_backup_phone_check_tv">"Inviato. Scegli Ripristina sulla TV per finire."</string>
-    <string name="iptv_backup_phone_title">"Backup di Nuvio + IPTV"</string>
+    <string name="iptv_backup_phone_title">"Backup di ron1n tv"</string>
     <string name="iptv_backup_phone_save_heading">"Salva un backup"</string>
     <string name="iptv_backup_phone_save_text">"Salva sul telefono la configurazione Live TV di questa TV come file .nptv."</string>
     <string name="iptv_backup_phone_save_button">"Salva file di backup"</string>
@@ -1059,9 +1059,9 @@
     <string name="iptv_crash_no_details">Nessun dettaglio del crash salvato.</string>
     <string name="iptv_crash_title_freeze_recovered">Blocco all\'avvio del film recuperato</string>
     <string name="iptv_crash_title_slow_start">Avvio lento del film</string>
-    <string name="iptv_crash_title_stopped">Nuvio + IPTV si è fermato</string>
+    <string name="iptv_crash_title_stopped">ron1n tv si è fermato</string>
     <string name="iptv_crash_hint_send_report">Per inviare questa segnalazione: metti il telefono sullo stesso Wi-Fi di questa TV, inquadra il codice con la fotocamera del telefono, tocca Copia breve segnalazione e incollala nel tuo messaggio. Niente Wi-Fi? Fotografa invece questa schermata. Usa su/giù per scorrere.</string>
-    <string name="iptv_crash_page_title">Segnalazione di crash di Nuvio + IPTV</string>
+    <string name="iptv_crash_page_title">Segnalazione di crash di ron1n tv</string>
     <string name="iptv_crash_restart_app">Riavvia app</string>
     <string name="iptv_sports_win_label">VITTORIA</string>
     <string name="iptv_sports_win_chance_short">%1$d%% di vittoria</string>

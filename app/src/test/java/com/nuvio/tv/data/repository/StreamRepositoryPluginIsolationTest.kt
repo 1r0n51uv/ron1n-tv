@@ -277,8 +277,8 @@ class StreamRepositoryPluginIsolationTest {
         suspend fun load() = harness.repository.getStreamsFromAllAddons("movie", "tt123", null, null).toList()
         val last = (load().last() as NetworkResult.Success).data
         assertEquals(setOf(high.addonName, "Server"), last.map { it.addonName }.toSet())
-        assertEquals(listOf(high), last.single { it.addonName == high.addonName }.streams)
-        assertEquals(listOf(serverStream), last.single { it.addonName == "Server" }.streams)
+        assertEquals(listOf(high), last.single { it.addonName == high.addonName }.streams.withoutRonSourceGroup())
+        assertEquals(listOf(serverStream), last.single { it.addonName == "Server" }.streams.withoutRonSourceGroup())
         load()
         assertEquals(1, searches)
         source.value = source.value.copy(addonNameFormat = "nuvio usenet")
@@ -333,7 +333,7 @@ class StreamRepositoryPluginIsolationTest {
         val after = load()
         assertEquals(listOf(high.title, low.title), after.single { it.addonName == BuiltInUsenetService.GROUP_NAME }.streams.map { it.title })
         for (groups in listOf(before, after)) {
-            assertEquals(serverStreams, groups.single { it.addonName == "Server" }.streams)
+            assertEquals(serverStreams, groups.single { it.addonName == "Server" }.streams.withoutRonSourceGroup())
             assertEquals(listOf("Addon 720p", "Addon 2160p"), groups.single { it.addonName == "Fast Addon" }.streams.map { it.name })
         }
         assertEquals(before.single { it.addonName == "Fast Addon" }, after.single { it.addonName == "Fast Addon" })
@@ -566,6 +566,18 @@ class StreamRepositoryPluginIsolationTest {
             addonRepository = addonRepository,
             pluginManager = pluginManager
         )
+    }
+
+    /**
+     * ron1n-tv: le fonti senza binge group ne ricevono uno «ron1n-source|addon|fonte» (per ricordare
+     * la fonte usata); qui si confronta il resto del flusso.
+     */
+    private fun List<Stream>.withoutRonSourceGroup(): List<Stream> = map { s ->
+        val hints = s.behaviorHints
+        if (hints?.bingeGroup?.startsWith("ron1n-source|") != true) return@map s
+        val rest = hints.copy(bingeGroup = null)
+        val empty = com.nuvio.tv.domain.model.StreamBehaviorHints(notWebReady = null, bingeGroup = null, countryWhitelist = null, proxyHeaders = null)
+        s.copy(behaviorHints = if (rest == empty) null else rest)
     }
 
     private fun compatibleAddon(): Addon = Addon(

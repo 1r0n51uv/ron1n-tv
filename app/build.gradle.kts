@@ -207,8 +207,8 @@ android {
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
 
         // In-app updater (GitHub Releases)
-        buildConfigField("String", "GITHUB_OWNER", "\"homelessbrian\"")
-        buildConfigField("String", "GITHUB_REPO", "\"NuvioPlusIPTV\"")
+        buildConfigField("String", "GITHUB_OWNER", "\"1r0n51uv\"") // ron1n-tv: aggiornamenti dalle release di 1r0n51uv/ron1n-tv
+        buildConfigField("String", "GITHUB_REPO", "\"ron1n-tv\"")
     }
 
     flavorDimensions += "distribution"

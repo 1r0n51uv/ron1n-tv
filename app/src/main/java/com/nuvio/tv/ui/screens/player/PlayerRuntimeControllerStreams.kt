@@ -2108,7 +2108,8 @@ internal fun PlayerRuntimeController.ronPreloadNextFromSource() {
                 ?.trim()?.takeIf { it.isNotEmpty() }
             if (source == null) null else {
                 Log.i(PlayerRuntimeController.TAG, "ron1n-tv: precarico S${nextVideo.season}E${nextVideo.episode} solo da $source")
-                val onDemand = source == com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME
+                val onDemand = source == com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME ||
+                    source == com.nuvio.tv.livetv.ondemand.OnDemandStreams.groupDisplayName(context)
                 val search = streamRepository.getStreamsFromAllAddons(
                     type = type,
                     videoId = nextVideo.id,

@@ -25,11 +25,11 @@
     <string name="iptv_backup_restore_confirm_title">Restore This Backup?</string>
     <string name="iptv_backup_restore_confirm_message">Saved %1$s on %2$s. It replaces this TV\'s Live TV setup. With Setup Sync on, your other TVs change too.</string>
     <string name="iptv_backup_restore_confirm_button">Restore</string>
-    <string name="iptv_backup_not_a_backup">That isn\'t a Nuvio + IPTV backup file (.nptv).</string>
+    <string name="iptv_backup_not_a_backup">That isn\'t a ron1n tv backup file (.nptv).</string>
     <string name="iptv_backup_private_note">The backup file holds your playlist logins. Keep it private.</string>
     <string name="iptv_backup_phone_steps">1. Put your phone on the same Wi-Fi as this TV.\n2. Scan the code with your phone\'s camera.\n3. Save the backup, or choose a backup file to send here.</string>
     <string name="iptv_backup_phone_check_tv">Sent. Choose Restore on your TV to finish.</string>
-    <string name="iptv_backup_phone_title">Nuvio + IPTV backup</string>
+    <string name="iptv_backup_phone_title">ron1n tv backup</string>
     <string name="iptv_backup_phone_save_heading">Save a backup</string>
     <string name="iptv_backup_phone_save_text">Saves this TV\'s Live TV setup on your phone as a .nptv file.</string>
     <string name="iptv_backup_phone_save_button">Save backup file</string>
@@ -1059,9 +1059,9 @@
 <string name="iptv_crash_no_details">No crash details were saved.</string>
 <string name="iptv_crash_title_freeze_recovered">Movie startup freeze recovered</string>
 <string name="iptv_crash_title_slow_start">Slow movie startup</string>
-<string name="iptv_crash_title_stopped">Nuvio + IPTV stopped</string>
+<string name="iptv_crash_title_stopped">ron1n tv stopped</string>
 <string name="iptv_crash_hint_send_report">To send this report: put your phone on the same Wi-Fi as this TV, scan the code with your phone\'s camera, tap Copy short report and paste it in your message. No Wi-Fi? Take a photo of this screen instead. Use up/down to scroll.</string>
-<string name="iptv_crash_page_title">Nuvio + IPTV crash report</string>
+<string name="iptv_crash_page_title">ron1n tv crash report</string>
 <string name="iptv_crash_restart_app">Restart app</string>
 <string name="iptv_sports_win_label">WIN</string>
 <string name="iptv_sports_win_chance_short">%1$d%% win</string>

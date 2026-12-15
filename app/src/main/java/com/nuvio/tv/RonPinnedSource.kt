@@ -70,7 +70,7 @@ object RonPinnedSource {
             }
         }.getOrDefault(emptyList())
         // Le copie del tuo provider IPTV (On Demand), sempre tra le scelte.
-        val onDemand = listOf(com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME)
+        val onDemand = listOf(com.nuvio.tv.livetv.ondemand.OnDemandStreams.groupDisplayName(context))
         return (addons + plugins + onDemand).filter { it.isNotBlank() }.distinct()
     }
 }

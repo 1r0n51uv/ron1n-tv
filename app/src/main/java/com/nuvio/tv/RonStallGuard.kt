@@ -4,9 +4,10 @@ import android.content.Context
 import android.os.SystemClock
 
 /**
- * ron1n-tv: quando la riproduzione si ferma troppe volte in poco tempo si passa da soli alla fonte
- * successiva (film e serie) o al canale di riserva (TV in diretta). Due interruttori separati
- * nelle Impostazioni; la soglia è la stessa: [STALLS] fermate di almeno [MIN_STALL_MS] in [WINDOW_MS].
+ * ron1n-tv: quando la riproduzione si ferma troppe volte in poco tempo: per film e serie un avviso
+ * che propone di cambiare fonte, per la TV in diretta il passaggio al canale di riserva. Due
+ * interruttori separati nelle Impostazioni; la soglia è la stessa: [STALLS] fermate di almeno
+ * [MIN_STALL_MS] in [WINDOW_MS].
  */
 object RonStallGuard {
     const val STALLS = 3

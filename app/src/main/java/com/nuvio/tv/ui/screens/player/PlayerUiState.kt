@@ -74,6 +74,10 @@ data class PlayerUiState(
     val releaseYear: String? = null, // Release year for movies
     val contentType: String? = null,
     val currentStreamName: String? = null, // Name of the current stream source
+    /** ron1n-tv: la fonte (addon o plugin) da cui si sta guardando, mostrata nel player. */
+    val ronSourceName: String? = null,
+    /** ron1n-tv: la fonte si ferma spesso: avviso con «Cambia fonte» (nome della fonte). */
+    val ronStallPrompt: String? = null,
     val currentStreamUrl: String? = null,
     val currentStreamInfoHash: String? = null, // InfoHash of the currently playing stream (for debrid matching)
     val currentStreamFileIdx: Int? = null, // FileIdx of the currently playing stream (for debrid matching)
@@ -407,6 +411,8 @@ sealed class PlayerEvent {
     data class OnEpisodeAddonFilterSelected(val addonName: String?) : PlayerEvent()
     data class OnEpisodeStreamSelected(val stream: Stream) : PlayerEvent()
     data object OnShowSourcesPanel : PlayerEvent()
+    /** ron1n-tv: risposta all'avviso «la fonte si ferma spesso». */
+    data class OnRonStallPrompt(val openSources: Boolean) : PlayerEvent()
     data object OnDismissSourcesPanel : PlayerEvent()
     data object OnShowPartyPanel : PlayerEvent()
     data object OnDismissPartyPanel : PlayerEvent()

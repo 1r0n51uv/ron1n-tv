@@ -2273,6 +2273,7 @@ fun PlayerRuntimeController.onEvent(
         PlayerEvent.OnShowSourcesPanel -> {
             showSourcesPanel()
         }
+        is PlayerEvent.OnRonStallPrompt -> ronDismissStallPrompt(event.openSources)
         PlayerEvent.OnDismissSourcesPanel -> {
             dismissSourcesPanel()
         }

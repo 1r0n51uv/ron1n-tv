@@ -581,6 +581,7 @@ class PlayerRuntimeController(
     internal var ronNextSourceEmpty: Boolean = false
     // ron1n-tv: quando la fonte si è fermata a lungo (per passare alla successiva se succede spesso).
     internal val ronStall = com.nuvio.tv.RonStallGuard.Tracker()
+    internal var ronStallPromptAt: Long = 0L
     internal var userPausedManually = false
 
     @Volatile

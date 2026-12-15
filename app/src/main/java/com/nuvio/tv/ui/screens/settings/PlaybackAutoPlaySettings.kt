@@ -240,14 +240,14 @@ internal fun PlaybackUpNextSection(
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
-    // ron1n-tv: cambio automatico di fonte quando quella in uso si ferma di continuo.
+    // ron1n-tv: avviso quando la fonte in uso si ferma di continuo.
     val ronContext = androidx.compose.ui.platform.LocalContext.current
     var ronStallSwitch by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf(com.nuvio.tv.RonStallGuard.vodEnabled(ronContext))
     }
     SettingsToggleRow(
-        title = "Cambia fonte se si blocca spesso",
-        subtitle = "Film e serie: dopo ${com.nuvio.tv.RonStallGuard.STALLS} fermate in ${com.nuvio.tv.RonStallGuard.WINDOW_MS / 60_000} minuti si passa da soli alla fonte successiva, dallo stesso punto",
+        title = "Avvisa se la fonte si blocca spesso",
+        subtitle = "Film e serie: dopo ${com.nuvio.tv.RonStallGuard.STALLS} fermate in ${com.nuvio.tv.RonStallGuard.WINDOW_MS / 60_000} minuti compare un avviso per cambiare fonte",
         checked = ronStallSwitch,
         onToggle = {
             ronStallSwitch = !ronStallSwitch

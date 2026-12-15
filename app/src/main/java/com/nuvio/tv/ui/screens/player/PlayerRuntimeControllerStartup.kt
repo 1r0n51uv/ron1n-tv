@@ -16,6 +16,8 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
     if (initialPlaybackStarted) return
 
     initialPlaybackStarted = true
+    // ron1n-tv: la fonte in uso, per il pulsante delle fonti nel player.
+    currentAddonName?.let { name -> _uiState.update { it.copy(ronSourceName = name) } }
     streamCacheKey?.let { key ->
         streamFallbackSession = com.nuvio.tv.core.player.StreamFallbackHandoff.take(key, profileId, initialStreamUrl)
             ?: com.nuvio.tv.core.player.StreamFallbackHandoff.take(key, profileId, currentStreamUrl)

@@ -133,6 +133,9 @@ class StreamRepositoryPluginIsolationTest {
         val harness = newHarness(emptyList(), networkGeneration = generation)
         coEvery { harness.api.getStreams(any()) } throws java.io.IOException("Temporary network failure")
         val context = mockk<Context>(relaxed = true)
+        // The On Demand tab's name is translated: the relaxed context would give an empty one.
+        every { context.getString(com.nuvio.tv.R.string.iptv_od_streams_group) } returns
+            com.nuvio.tv.livetv.ondemand.OnDemandStreams.GROUP_NAME
         val entry = mockk<com.nuvio.tv.livetv.ondemand.OnDemandEntryPoint>()
         val provider = mockk<com.nuvio.tv.livetv.ondemand.OnDemandRepository>(relaxed = true)
         val preferences = mockk<com.nuvio.tv.livetv.data.LiveTvPreferences>()

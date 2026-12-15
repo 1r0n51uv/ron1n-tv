@@ -1446,7 +1446,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             rebufferTotalMs += lastRebufferMs
                             rebufferStartedAtMs = 0L
                             playbackAnalyticsDiagnostics.onRebufferEnded(this@apply, rebufferTotalMs, lastRebufferMs)
-                            // ron1n-tv: troppe fermate in poco tempo: si passa alla fonte successiva.
+                            // ron1n-tv: troppe fermate in poco tempo: avviso con «Cambia fonte».
                             if (ronStall.onBufferingEnded() && com.nuvio.tv.RonStallGuard.vodEnabled(context)) {
                                 ronOnFrequentStalls()
                             }

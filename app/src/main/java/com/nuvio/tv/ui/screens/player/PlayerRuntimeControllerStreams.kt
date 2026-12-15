@@ -701,6 +701,7 @@ private fun PlayerRuntimeController.applyStreamMetadata(stream: Stream) {
     currentVideoSize = stream.behaviorHints?.videoSize
     streamSubtitles = stream.subtitles
     currentAddonName = stream.addonName
+    _uiState.update { it.copy(ronSourceName = stream.addonName) }
     currentAddonLogo = stream.addonLogo
     currentStreamDescription = stream.description
     currentVideoCodec = null
@@ -2163,41 +2164,24 @@ internal fun PlayerRuntimeController.ronPreloadNextFromSource() {
 }
 
 /**
- * ron1n-tv: la fonte si è fermata troppe volte in poco tempo. Si passa alla successiva tra quelle
- * già trovate per questo episodio (prima un'altra fonte, poi un altro link della stessa), dalla
- * stessa posizione. Se non ce ne sono si apre l'elenco delle fonti.
+ * ron1n-tv: la fonte si è fermata troppe volte in poco tempo: un avviso con «Cambia fonte» (apre
+ * l'elenco delle fonti) e «Chiudi». Niente cambio da solo; al più un avviso ogni 10 minuti.
  */
 internal fun PlayerRuntimeController.ronOnFrequentStalls() {
-    if (isInBackground || isReleasingPlayer || contentType.equals("cloud", ignoreCase = true)) return
-    if (streamFallbackJob?.isActive == true || debridResolveJob?.isActive == true) return
-    val type = contentType ?: return
-    val videoId = currentVideoId ?: return
-    val failedUrl = currentStreamUrl
-    val failedSource = currentAddonName
-    scope.launch {
-        val cached = runCatching {
-            streamRepository.getCachedStreamsFromAllAddons(type, videoId, currentSeason, currentEpisode)
-        }.getOrNull().orEmpty()
-        val candidates = cached.flattenInSearchOrder().filter {
-            !it.isExternal() && it.getStreamUrl() != null && it.getStreamUrl() != failedUrl && !it.isTorrent()
-        }
-        val next = candidates.firstOrNull { !it.addonName.equals(failedSource, ignoreCase = true) }
-            ?: candidates.firstOrNull()
-        if (currentStreamUrl != failedUrl) return@launch
-        if (next == null) {
-            android.widget.Toast.makeText(context, "La fonte si ferma spesso: scegline un'altra", android.widget.Toast.LENGTH_LONG).show()
-            showSourcesPanel()
-            return@launch
-        }
-        Log.i(PlayerRuntimeController.TAG, "ron1n-tv: troppe fermate su $failedSource: passo a ${next.addonName}")
-        android.widget.Toast.makeText(
-            context,
-            "La fonte ${failedSource.orEmpty()} si ferma spesso: passo a ${next.addonName}",
-            android.widget.Toast.LENGTH_LONG
-        ).show()
-        switchToSourceStream(next)
-    }
+    if (isInBackground || isReleasingPlayer) return
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (ronStallPromptAt != 0L && now - ronStallPromptAt < RON_STALL_PROMPT_EVERY_MS) return
+    ronStallPromptAt = now
+    Log.i(PlayerRuntimeController.TAG, "ron1n-tv: la fonte $currentAddonName si ferma spesso: avviso")
+    _uiState.update { it.copy(ronStallPrompt = currentAddonName.orEmpty()) }
 }
+
+internal fun PlayerRuntimeController.ronDismissStallPrompt(openSources: Boolean) {
+    _uiState.update { it.copy(ronStallPrompt = null) }
+    if (openSources) showSourcesPanel()
+}
+
+private const val RON_STALL_PROMPT_EVERY_MS = 10 * 60_000L
 
 /** ron1n-tv: quanto si cerca nella sola fonte e quanto la fine dell'episodio aspetta quella ricerca. */
 private const val RON_NEXT_SOURCE_SEARCH_MS = 45_000L

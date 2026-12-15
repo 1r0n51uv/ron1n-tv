@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1552,6 +1553,15 @@ fun PlayerScreen(
                 reportError = uiState.playbackIssueReportError,
                 onReport = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
                 onBack = exitPlayerFromError
+            )
+        }
+
+        // ron1n-tv: la fonte si ferma spesso: si propone di cambiarla (niente cambio da solo).
+        uiState.ronStallPrompt?.let { source ->
+            RonStallPrompt(
+                source = source,
+                onChange = { viewModel.onEvent(PlayerEvent.OnRonStallPrompt(openSources = true)) },
+                onClose = { viewModel.onEvent(PlayerEvent.OnRonStallPrompt(openSources = false)) }
             )
         }
 
@@ -3169,15 +3179,27 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
-                    ControlButton(
-                        icon = Icons.Default.SwapHoriz,
-                        iconPainter = customSourcePainter,
-                        contentDescription = stringResource(R.string.cd_sources),
-                        onClick = onShowSourcesPanel,
-                        upFocusRequester = progressUpTarget,
-                        onDownKey = onHideControls,
-                        onFocused = onResetHideTimer
-                    )
+                    // ron1n-tv: la fonte in uso, col suo nome; OK apre l'elenco delle fonti.
+                    val ronSource = uiState.ronSourceName?.trim()?.takeIf { it.isNotEmpty() }
+                    if (ronSource != null && !isLivePlayback) {
+                        RonSourceButton(
+                            source = ronSource,
+                            onClick = onShowSourcesPanel,
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    } else {
+                        ControlButton(
+                            icon = Icons.Default.SwapHoriz,
+                            iconPainter = customSourcePainter,
+                            contentDescription = stringResource(R.string.cd_sources),
+                            onClick = onShowSourcesPanel,
+                            upFocusRequester = progressUpTarget,
+                            onDownKey = onHideControls,
+                            onFocused = onResetHideTimer
+                        )
+                    }
 
                     // In the main row: a disc's extras are easy to miss behind the more-actions button.
                     if (uiState.discTitles.size > 1 && uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER) {
@@ -3547,6 +3569,88 @@ private fun ControlButton(
                 modifier = Modifier.size(28.dp)
             )
         }
+    }
+}
+
+/** ron1n-tv: il pulsante delle fonti con il nome della fonte in uso. */
+@Composable
+private fun RonSourceButton(
+    source: String,
+    onClick: () -> Unit,
+    upFocusRequester: FocusRequester? = null,
+    onDownKey: (() -> Unit)? = null,
+    onFocused: (() -> Unit)? = null
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier
+            .height(NuvioTheme.spacing.xxxl)
+            .then(if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester } else Modifier)
+            .onPreviewKeyEvent { keyEvent ->
+                val down = keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
+                when {
+                    upFocusRequester != null && down && keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                        runCatching { upFocusRequester.requestFocus() }
+                        true
+                    }
+                    onDownKey != null && down && keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        onDownKey()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .onFocusChanged { if (it.isFocused) onFocused?.invoke() },
+        colors = ButtonDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.12f),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.SwapHoriz,
+            contentDescription = stringResource(R.string.cd_sources),
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = source,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 220.dp)
+        )
+    }
+}
+
+/** ron1n-tv: avviso quando la fonte si ferma spesso: «Cambia fonte» o «Chiudi». */
+@Composable
+private fun RonStallPrompt(source: String, onChange: () -> Unit, onClose: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    com.nuvio.tv.ui.components.NuvioDialog(
+        onDismiss = onClose,
+        title = "Lo streaming si blocca spesso",
+        subtitle = (if (source.isNotBlank()) "La fonte $source si è fermata più volte negli ultimi minuti. " else "") +
+            "Vuoi provarne un'altra?"
+    ) {
+        Button(
+            onClick = onChange,
+            modifier = Modifier.fillMaxWidth().focusRequester(first),
+            colors = ButtonDefaults.colors(
+                containerColor = NuvioTheme.colors.BackgroundCard,
+                contentColor = NuvioTheme.colors.TextPrimary
+            )
+        ) { Text("Cambia fonte") }
+        Button(
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.colors(
+                containerColor = NuvioTheme.colors.BackgroundCard,
+                contentColor = NuvioTheme.colors.TextPrimary
+            )
+        ) { Text("Chiudi") }
     }
 }
 

@@ -3,6 +3,7 @@ package com.nuvio.tv.livetv.sports
 import com.nuvio.tv.livetv.ui.filterOrSame
 import android.content.Context
 import android.util.Log
+import com.nuvio.tv.livetv.data.BackgroundWork
 import com.nuvio.tv.livetv.data.EpgDatabase
 import com.nuvio.tv.livetv.data.LiveTvChannelStore
 import com.nuvio.tv.livetv.data.LiveTvPreferences
@@ -13,6 +14,7 @@ import com.nuvio.tv.livetv.parental.ParentalControls
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.sports.probe.SportsProbeHistory
+import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +85,7 @@ class SportsRepository @Inject constructor(
     // Keep the optional guide index and parity checks on the existing test-channel gate.
     private val matcher = SportsMatcher(guideDb, sportsDir, sportsTable = com.nuvio.tv.BuildConfig.NUVIO_CHANNEL == "test",
         validateSportsTable = com.nuvio.tv.BuildConfig.NUVIO_CHANNEL == "test",
-        checkpoint = ::matchingCheckpoint)
+        lowRam = MemoryBudget.isLowRamTier, checkpoint = ::matchingCheckpoint)
 
     private fun matchingCheckpoint() {
         if (com.nuvio.tv.livetv.data.BackgroundWork.onDemandPlaying.value) throw SportsMatchDeferred()
@@ -700,18 +702,10 @@ class SportsRepository @Inject constructor(
         if (ev.state == GameState.POST) lookForVideos(ev)
         if (ev.state == GameState.POST) {
             // Already being looked for since the card was highlighted: carry on with that.
-            synchronized(warmLock) {
-                val w = warmJob
-                if (warmId == ev.id && w != null && w.isActive) {
-                    warmJob = null
-                    warmId = null
-                    if (warmAsking) {
-                        addonJobs[ev.id] = w
-                        return
-                    }
-                    // Still waiting its moment: ask right away instead.
-                    w.cancel()
-                }
+            val prefetch = replayPrefetch.takeForOpen(ev.id)
+            if (prefetch != null) {
+                addonJobs[ev.id] = prefetch
+                return
             }
             if (vodFresh(ev.id)) return
         }
@@ -778,10 +772,7 @@ class SportsRepository @Inject constructor(
     }
 
     private val vodAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val warmLock = Any()
-    private var warmJob: kotlinx.coroutines.Job? = null
-    private var warmId: String? = null
-    @Volatile private var warmAsking = false
+    private val replayPrefetch = SportsReplayPrefetch(scope, WARM_DELAY_MS)
 
     /** Replays found for this game a few minutes ago at most: no need to ask again. */
     private fun vodFresh(eventId: String): Boolean =
@@ -794,20 +785,18 @@ class SportsRepository @Inject constructor(
      * card you're on is looked for.
      */
     fun warmGame(ev: SportsEvent) {
-        if (ev.state != GameState.POST) return
-        synchronized(warmLock) {
-            if (warmId == ev.id && warmJob?.isActive == true) return
-            if (addonJobs.containsKey(ev.id) || vodFresh(ev.id)) return
-            warmJob?.cancel()
-            warmId = ev.id
-            warmAsking = false
-            warmJob = scope.launch {
-                delay(WARM_DELAY_MS)
-                warmAsking = true
-                lookForVideos(ev)
-                lookInAddons(ev)
-            }
+        if (ev.state != GameState.POST || addonJobs.containsKey(ev.id) || vodFresh(ev.id)) {
+            replayPrefetch.cancelPending()
+            return
         }
+        replayPrefetch.schedule(ev.id) {
+            lookForVideos(ev)
+            lookInAddons(ev)
+        }
+    }
+
+    internal fun cancelPendingReplayPrefetch(eventId: String? = null) {
+        replayPrefetch.cancelPending(eventId)
     }
 
     // ---- official videos (see SportsVideos)
@@ -2842,7 +2831,10 @@ class SportsRepository @Inject constructor(
     @Volatile private var matchMissed = false
 
     private suspend fun matchOrDefer(quickOnly: Boolean = false): Boolean = try {
-        if (viewers.value == 0) com.nuvio.tv.livetv.data.BackgroundWork.awaitLiveTune()
+        if (viewers.value == 0) {
+            BackgroundWork.awaitLiveTune()
+            BackgroundWork.awaitRemoteIdle()
+        }
         if (quickOnly) runMatch(quickOnly = true)
         else com.nuvio.tv.livetv.data.BackgroundWork.heavy { runMatch() }
         true
@@ -3030,7 +3022,7 @@ class SportsRepository @Inject constructor(
             val context = SportsMatchingEvents.select(events.value, known.value, rules, now)
             val guideVersion = guideDb.changes
             // A dedicated reader has no slot cache or optional index to reuse or evict.
-            val fresh = SportsMatcher(guideDb, checkpoint = { job.ensureActive() }).match(SportsMatcher.Input(
+            val fresh = SportsMatcher(guideDb, lowRam = MemoryBudget.isLowRamTier, checkpoint = { job.ensureActive() }).match(SportsMatcher.Input(
                 events = listOf(selected) + context.filterNot { it.id == selected.id }, channels = channels,
                 quality = user.channelQuality, shiftMs = live.epgOffsetMinutes * MINUTE,
                 settings = rules, now = now, requestedGames = setOf(event.id), onlyGame = event.id,

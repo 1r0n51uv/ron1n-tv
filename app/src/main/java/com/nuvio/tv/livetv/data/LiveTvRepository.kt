@@ -15,7 +15,6 @@ import com.nuvio.tv.livetv.model.EpgSourceChannels
 import com.nuvio.tv.livetv.model.EpgSource
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.model.LiveTvLoadReport as LIVE_REPORT
-import com.nuvio.tv.livetv.model.CatchupInfo
 import com.nuvio.tv.livetv.model.LiveTvSettings
 import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.livetv.model.PlaylistGroupOrder
@@ -227,7 +226,7 @@ class LiveTvRepository @Inject constructor(
     }
 
     fun refreshAll(force: Boolean = true) {
-        scope.launch { refreshInternal(forcePlaylists = force, forceEpg = force) }
+        scope.launch { refreshInternal(forcePlaylists = force, forceEpg = force, forceGuideRead = false) }
     }
 
     /** After a restore from Google Drive: rebuild from the new sources, downloading what's missing. */
@@ -729,6 +728,7 @@ class LiveTvRepository @Inject constructor(
     private val refreshQueue = GuideRefreshQueue(scope) { initial, drain ->
         mutex.withLock {
             var request = drain()?.let(initial::merge) ?: initial
+            var forceMatch = false
             var forceRead = false
             var automatic = request.automatic
             var quiet = request.quiet || automatic
@@ -741,7 +741,8 @@ class LiveTvRepository @Inject constructor(
                     quiet = quiet && (request.quiet || request.automatic)
                     if (!automatic) manualQueued.value = false
                     routineRun = quiet
-                    forceRead = forceRead || request.forceEpg
+                    forceMatch = forceMatch || request.forceEpg
+                    forceRead = forceRead || request.forceGuideRead
                     // The queue owns its coroutine; explicitly retain automatic work's low
                     // priority marker instead of inheriting the submitting caller's context.
                     withContext(if (automatic) BackgroundWork.quietUpdate else Dispatchers.IO) {
@@ -754,7 +755,7 @@ class LiveTvRepository @Inject constructor(
                     request = next
                 } while (true)
                 withContext(if (automatic) BackgroundWork.quietUpdate else Dispatchers.IO) {
-                    finishGuideRefresh(forceRead, automatic)
+                    finishGuideRefresh(forceMatch, forceRead, automatic)
                 }
             } finally {
                 routineRun = false
@@ -771,12 +772,14 @@ class LiveTvRepository @Inject constructor(
         forceIds: Set<String> = emptySet(),
         quiet: Boolean = false,
         rebuildChannels: Boolean = false,
+        forceGuideRead: Boolean = forceEpg,
     ) {
         val automatic = !rebuildChannels && !forcePlaylists && !forceEpg && forceIds.isEmpty()
         if (!automatic) manualQueued.value = true
         refreshQueue.submit(GuideRefreshRequest(
             rebuildChannels = rebuildChannels, forcePlaylists = forcePlaylists,
             forceEpg = forceEpg, forceIds = forceIds, automatic = automatic,
+            forceGuideRead = forceGuideRead,
             quiet = quiet || (rebuildChannels && _channels.value.isNotEmpty()),
         ))
     }
@@ -789,7 +792,10 @@ class LiveTvRepository @Inject constructor(
 
     private suspend fun waitForUpdateWindow(automatic: Boolean) {
         if (!automatic || manualQueued.value) return
-        if (_channels.value.isNotEmpty()) BackgroundWork.awaitLiveTune(manualQueued)
+        if (_channels.value.isNotEmpty()) {
+            BackgroundWork.awaitLiveTune(manualQueued)
+            BackgroundWork.awaitRemoteIdle(manualQueued)
+        }
         if (!(BackgroundWork.nuvioPlaying.value || BackgroundWork.liveHold.value) || manualQueued.value) return
         LIVE_REPORT.add("Update check waiting while a channel is playing full screen or Nuvio's player is open")
         kotlinx.coroutines.flow.combine(BackgroundWork.nuvioPlaying, BackgroundWork.liveHold, manualQueued) { playing, hold, manual -> (!playing && !hold) || manual }
@@ -1003,22 +1009,26 @@ class LiveTvRepository @Inject constructor(
         LIVE_REPORT.add("Guide update: guide downloads took ${System.currentTimeMillis() - guidesT0} ms")
     }
 
-    private suspend fun finishGuideRefresh(forceRead: Boolean, automatic: Boolean) {
+    private suspend fun finishGuideRefresh(forceMatch: Boolean, forceRead: Boolean, automatic: Boolean) {
         val settings = prefs.currentSettings()
         val targets = collectEpgTargets()
         // Source/account timestamps and playback URLs are not matching inputs. Explicit guide
         // repair still reads every file, even if the downloaded XML was unchanged.
         val stored = runCatching { guideDb.fingerprint() }.getOrNull()
-        if (forceRead || guideHoles || stored != guideFingerprint(settings, targets) ||
+        if (forceMatch || guideHoles || stored != guideFingerprint(settings, targets) ||
             (_programs.value.isEmpty() && (!guideInDb || storedGuideEmpty))) {
+            // Always rematch manual updates, so a new channel, override or time window can
+            // invalidate a stored source. Preserve recovery from missing or rejected data.
+            val reread = forceRead || (forceMatch &&
+                (guideHoles || storedGuideEmpty || stored == null || readGuideCollapse() != null))
             storedGuideEmpty = false
             guideHoles = false
             waitForUpdateWindow(automatic)
             setStatus(loading = true, message = statusText(R.string.iptv_repository_status_matching_data))
             val t0 = System.currentTimeMillis()
-            if (!forceRead && dropRemovedPlaylistsFromGuide(settings, targets)) {
+            if (!forceMatch && dropRemovedPlaylistsFromGuide(settings, targets)) {
                 LIVE_REPORT.add("Guide update: kept unaffected playlists' listings")
-            } else buildPrograms(settings, targets, forceRead = forceRead)
+            } else buildPrograms(settings, targets, forceRead = reread)
             LIVE_REPORT.add("Guide update: final matching/storage took ${System.currentTimeMillis() - t0} ms")
         } else LIVE_REPORT.add("Guide update: matching inputs unchanged; kept the stored guide")
         _status.value = LiveTvStatus(loading = false, loadedOnce = true)
@@ -1106,6 +1116,9 @@ class LiveTvRepository @Inject constructor(
 
     private val savedChannelsFile get() = File(baseDir, "channels_cache3.bin")
 
+    internal fun indexedSavedGroup(groupId: String, generation: String? = null): SavedChannelIndex.Group? =
+        SavedChannelIndex.readGroup(savedChannelsFile, groupId, generation)
+
     /** Everything the channel list is built from; a different value means it must be re-read. */
     private suspend fun channelsFingerprint(
         playlists: List<PlaylistSource>? = null
@@ -1169,8 +1182,6 @@ class LiveTvRepository @Inject constructor(
                     epg[id] = List(input.readInt()) { input.readUTF() }
                 }
                 val table = Array(input.readInt()) { input.readUTF() }
-                fun shared(): String = table[input.readInt()]
-                fun opt(): String? = if (input.readBoolean()) input.readUTF() else null
                 val count = input.readInt()
                 val list = ArrayList<LiveChannel>(count)
                 // Channels from a playlist that's turned off (a list saved while one was being
@@ -1178,34 +1189,8 @@ class LiveTvRepository @Inject constructor(
                 val liveIds = livePlaylists.mapTo(HashSet()) { it.id }
                 var strayFound = false
                 repeat(count) {
-                    val key = input.readUTF()
-                    val sourceId = shared()
-                    val sourceName = shared()
-                    val name = input.readUTF()
-                    val tvgId = opt()
-                    val tvgName = opt()
-                    val logo = opt()
-                    val groupId = shared()
-                    val group = shared()
-                    val number = input.readInt()
-                    val autoNumber = input.readBoolean()
-                    val url = input.readUTF()
-                    val headerCount = input.readInt()
-                    val headers: Map<String, String> = if (headerCount == 0) emptyMap()
-                    else HashMap<String, String>(headerCount * 2).apply { repeat(headerCount) { put(shared(), input.readUTF()) } }
-                    val catchup = if (input.readBoolean()) CatchupInfo(shared(), opt(), input.readInt(), input.readDouble()) else null
-                    val drm = if (input.readBoolean()) {
-                        val scheme = shared()
-                        val license = input.readUTF()
-                        val lh = HashMap<String, String>().apply { repeat(input.readInt()) { put(input.readUTF(), input.readUTF()) } }
-                        com.nuvio.tv.livetv.model.DrmInfo(scheme, license, lh, opt())
-                    } else null
-                    val tvgShift = input.readInt()
-                    val stalkerRef = if (storedVersion >= 9) opt()?.let(com.nuvio.stalker.StalkerStreamRef::decode) else null
-                    val guideLanguage = if (storedVersion >= 10) opt() else null
-                    if (sourceId !in liveIds) strayFound = true
-                    else list += LiveChannel(key, sourceId, sourceName, name, tvgId, tvgName, logo, groupId, group,
-                        number, url, headers, catchup, drm, tvgShift, autoNumber, stalkerRef, guideLanguage = guideLanguage)
+                    val channel = readSavedChannel(input, table, storedVersion)
+                    if (channel.sourceId !in liveIds) strayFound = true else list += channel
                 }
                 embeddedEpgUrls.clear()
                 embeddedEpgUrls.putAll(epg.filterKeys { it in liveIds })
@@ -1276,36 +1261,18 @@ class LiveTvRepository @Inject constructor(
             }
             val tmp = File(baseDir, "channels_cache3.tmp")
             java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 256 * 1024)).use { out ->
-                fun opt(v: String?) { out.writeBoolean(v != null); if (v != null) out.writeUTF(v) }
                 out.writeUTF(fingerprint)
                 out.writeInt(embeddedEpgUrls.size)
                 embeddedEpgUrls.forEach { (eid, urls) -> out.writeUTF(eid); out.writeInt(urls.size); urls.forEach { out.writeUTF(it) } }
                 out.writeInt(index.size)
                 index.keys.forEach { out.writeUTF(it) }
                 out.writeInt(list.size)
+                val groupIndex = SavedChannelIndex.Builder()
                 list.forEach { c ->
-                    out.writeUTF(c.key)
-                    out.writeInt(index.getValue(c.sourceId)); out.writeInt(index.getValue(c.sourceName))
-                    out.writeUTF(c.name)
-                    opt(c.tvgId); opt(c.tvgName); opt(c.logo)
-                    out.writeInt(index.getValue(c.groupId)); out.writeInt(index.getValue(c.group))
-                    out.writeInt(c.number)
-                    out.writeBoolean(c.autoNumber)
-                    out.writeUTF(c.url)
-                    out.writeInt(c.headers.size)
-                    c.headers.forEach { (k, v) -> out.writeInt(index.getValue(k)); out.writeUTF(v) }
-                    out.writeBoolean(c.catchup != null)
-                    c.catchup?.let { cu -> out.writeInt(index.getValue(cu.type)); opt(cu.source); out.writeInt(cu.days); out.writeDouble(cu.correctionHours) }
-                    out.writeBoolean(c.drm != null)
-                    c.drm?.let { d ->
-                        out.writeInt(index.getValue(d.scheme)); out.writeUTF(d.license)
-                        out.writeInt(d.licenseHeaders.size); d.licenseHeaders.forEach { (k, v) -> out.writeUTF(k); out.writeUTF(v) }
-                        opt(d.manifestType)
-                    }
-                    out.writeInt(c.tvgShiftMinutes)
-                    opt(c.stalkerRef?.encode())
-                    opt(c.guideLanguage)
+                    groupIndex.record(index.getValue(c.groupId), out.size())
+                    writeSavedChannel(out, c, index)
                 }
+                groupIndex.write(out)
             }
             if (!tmp.renameTo(savedChannelsFile)) { tmp.copyTo(savedChannelsFile, overwrite = true); tmp.delete() }
         }.onFailure { Log.w(TAG, "Couldn't save the channel list", it) }
@@ -1457,7 +1424,7 @@ class LiveTvRepository @Inject constructor(
     // This is optional browsing prefetch; the full guide always remains in SQLite.
     private val guidePrefetchLimit = if (com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier) 128 else MAX_FULL_RANGE_CHANNELS
     private val guideRangeCache = if (com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier) {
-        GuideRangeCache(maxChannels = 128, maxPrograms = 24_000)
+        GuideRangeCache(maxChannels = 64, maxPrograms = 6_000)
     } else {
         GuideRangeCache(maxChannels = MAX_FULL_RANGE_CHANNELS, maxPrograms = 80_000)
     }
@@ -1675,6 +1642,7 @@ class LiveTvRepository @Inject constructor(
             // start too, without turning the background pass into one read per alias.
             val visible = guideViewport.keys.toList()
             if (!replacing && visible.isNotEmpty()) loadBaseChannels(visible, token)
+            BackgroundWork.awaitRemoteIdle()
             val keys = liveGuideKeys()
             val queryAt = guideClock()
             val request = rangeMutex.withLock {
@@ -1833,8 +1801,10 @@ class LiveTvRepository @Inject constructor(
             val prioritySet = priority.toHashSet()
             val due = keys.toHashSet()
             val ordered = priority.filter { it in due } + keys.filter { it !in prioritySet }
+            val pace = com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier
             var processed = 0
             for (batch in ordered.chunked(60)) {
+                if (pace && processed >= priority.size && BackgroundWork.remoteInputActive()) delay(8)
                 val request = rangeMutex.withLock { guideNowNext.request(batch, at) }
                 val got = browsingNowNext(at, batch) ?: return@launch
                 rangeMutex.withLock {
@@ -3030,9 +3000,11 @@ class LiveTvRepository @Inject constructor(
      * takes moments), and nothing is copied: before, every update read every guide file from
      * start to finish, stored it, copied it out per playlist channel and deleted the first copy,
      * even when only one playlist or one guide had changed.
-     * [forceRead]: read every guide file again anyway ("Update now", Full EPG Scan).
+     * [forceRead]: read every guide file again for Full EPG Scan or recovery.
      */
     private suspend fun buildProgramsInner(settings: LiveTvSettings, targets: List<EpgTarget>, forceRead: Boolean = false) = withContext(BackgroundWork.cpu()) {
+        val automatic = BackgroundWork.isAutomaticUpdate()
+        val paceParser = automatic && com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier
         val all = _channels.value
         if (all.isEmpty()) {
             rangeMutex.withLock {
@@ -3107,6 +3079,7 @@ class LiveTvRepository @Inject constructor(
             }
         }
 
+        val nameMatchers = GuideNameMatchers()
         val byTvgId = HashMap<String, List<LiveChannel>>()
         val byName = HashMap<String, List<LiveChannel>>()
         fun addToIndex(index: MutableMap<String, List<LiveChannel>>, key: String, channel: LiveChannel) {
@@ -3132,21 +3105,21 @@ class LiveTvRepository @Inject constructor(
                 addToIndex(byTvgId, addonId.lowercase(), c)
                 // Guide matching off: only the add-on's own guide (by id), no matching by name.
                 if (c.sourceId in noNameMatch) return@forEach
-                val tvgKey = normalize(c.tvgName ?: "")
+                val tvgKey = normalize(c.tvgName ?: "", nameMatchers)
                 if (tvgKey.isNotEmpty()) addToIndex(byName, tvgKey, c)
-                if (c.name != c.tvgName) normalize(c.name).takeIf { it.isNotEmpty() && it != tvgKey }
+                if (c.name != c.tvgName) normalize(c.name, nameMatchers).takeIf { it.isNotEmpty() && it != tvgKey }
                     ?.let { addToIndex(byName, it, c) }
                 return@forEach
             }
             if (c.sourceId in noNameMatch) return@forEach
             c.tvgId?.lowercase()?.let { addToIndex(byTvgId, it, c) }
             // Each channel goes into a name's list once, even when its names read the same.
-            val tvgKey = normalize(c.tvgName ?: "")
+            val tvgKey = normalize(c.tvgName ?: "", nameMatchers)
             if (tvgKey.isNotEmpty()) addToIndex(byName, tvgKey, c)
-            val nameKey = if (c.name == c.tvgName) tvgKey else normalize(c.name)
+            val nameKey = if (c.name == c.tvgName) tvgKey else normalize(c.name, nameMatchers)
             if (nameKey.isNotEmpty() && nameKey != tvgKey) addToIndex(byName, nameKey, c)
             // The tvg-id read as a name ("GloboSP.br" ~ a guide channel called "Globo SP").
-            c.tvgId?.let { idName(it) }?.takeIf { it.length >= 3 && it != tvgKey && it != nameKey }?.let { k ->
+            c.tvgId?.let { idName(it, nameMatchers) }?.takeIf { it.length >= 3 && it != tvgKey && it != nameKey }?.let { k ->
                 addToIndex(byName, k, c)
             }
         }
@@ -3214,7 +3187,7 @@ class LiveTvRepository @Inject constructor(
             fun matchEntry(id: String, names: List<String>) {
                 byTvgId[id.lowercase()]?.let { addHit(idHits, id, it) }
                 // Names match only within the same country: "AT| TV1" isn't Bulgaria's "TV1.bg".
-                val theirs = guideCountry(id)
+                val theirs = guideCountry(id, nameMatchers)
                 matchedNames.clear()
                 fun matchName(key: String) {
                     val candidates = byName[key] ?: return
@@ -3222,21 +3195,21 @@ class LiveTvRepository @Inject constructor(
                     val ok = sameCountry(candidates, theirs)
                     if (ok.isNotEmpty()) addHit(nameHits, id, ok)
                 }
-                names.forEach { matchName(normalize(it)) }
-                matchName(normalize(id))
-                matchName(idName(id))
+                names.forEach { matchName(normalize(it, nameMatchers)) }
+                matchName(normalize(id, nameMatchers))
+                matchName(idName(id, nameMatchers))
             }
             // A guide with no channel list: a guide channel is wanted when a playlist channel could
             // use it (the same id / name test the matching uses) or it's picked by hand.
             fun wantedUnlisted(id: String): Boolean =
-                byTvgId.containsKey(id.lowercase()) || byName.containsKey(normalize(id)) || byName.containsKey(idName(id)) || id in pinnedIds
+                byTvgId.containsKey(id.lowercase()) || byName.containsKey(normalize(id, nameMatchers)) || byName.containsKey(idName(id, nameMatchers)) || id in pinnedIds
             fun done(entries: List<EpgChannelEntry>, meta: Map<String, EpgDatabase.StagedMeta>, reused: Boolean): GuideRead {
                 if (idHits.isEmpty() && nameHits.isEmpty()) {
                     // Guide had no <channel> list before programs: match program channel ids directly.
                     meta.keys.forEach { id ->
                         byTvgId[id.lowercase()]?.let { addHit(idHits, id, it) }
-                        (byName[normalize(id)] ?: byName[idName(id)])?.let { l ->
-                            val ok = sameCountry(l, guideCountry(id))
+                        (byName[normalize(id, nameMatchers)] ?: byName[idName(id, nameMatchers)])?.let { l ->
+                            val ok = sameCountry(l, guideCountry(id, nameMatchers))
                             if (ok.isNotEmpty()) addHit(nameHits, id, ok)
                         }
                     }
@@ -3347,6 +3320,7 @@ class LiveTvRepository @Inject constructor(
             val countOnly: Set<String> =
                 if (force || before == null) emptySet()
                 else before.meta.filterValues { !it.hasRows && it.count > 0 }.keys - pinnedIds
+            var batches = 0
             val parsed = runCatching {
                 openMaybeGzip(file, showProgress).use { input ->
                     XmltvParser.parse(
@@ -3357,6 +3331,11 @@ class LiveTvRepository @Inject constructor(
                         // Each channel's shows go to the database as soon as they're read, with
                         // this guide's own time shift applied as they're stored.
                         onPrograms = { xid, list ->
+                            // The staging writer owns this thread. Yield a short timeslice without
+                            // suspending its transaction or delaying playback/visible guide reads.
+                            if (paceParser && ++batches % 64 == 0 && !manualQueued.value && BackgroundWork.remoteInputActive()) {
+                                Thread.sleep(4)
+                            }
                             writer.add(xid, cleanListings(list).shiftedBy(target.shiftMs), { isPlaceholder(it) }, keepRows = xid !in countOnly)
                         },
                         selectChannels = { xmlChannels ->
@@ -3426,6 +3405,7 @@ class LiveTvRepository @Inject constructor(
 
         val reads = LinkedHashMap<String, GuideRead>()
         for ((order, target) in targets.withIndex()) {
+            if (automatic) BackgroundWork.awaitRemoteIdle(manualQueued)
             val read = readGuide(order, target, force = forceRead) ?: continue
             reads[target.fileId] = read
             val meta = read.meta
@@ -3635,9 +3615,9 @@ class LiveTvRepository @Inject constructor(
             lightPrograms = true
             browseRangeJob?.cancel()
             fullRangeJob.getAndSet(null)?.cancel()
-            _guideGeneration.value++
             guideInDb = true
             storedGuideMode.value = true
+            _guideGeneration.value++
             saveSkipped(skipped)
             if (skipped.isNotEmpty()) LIVE_REPORT.add("Guide: ${skipped.size} hidden channels left out")
             scheduleCompact()
@@ -3645,6 +3625,15 @@ class LiveTvRepository @Inject constructor(
             // Not stored: what was on screen before stays until the next update.
             LIVE_REPORT.add("Guide couldn't be stored: the guide stays as it was until the next update")
         }
+    }
+
+    /** One matching pass owns these mutable matchers. Android allocates native ICU state for
+     * each new Matcher, so allocating one per name can fill the native heap on large guides. */
+    internal class GuideNameMatchers {
+        private val matchers = HashMap<Regex, java.util.regex.Matcher>()
+
+        fun match(pattern: Regex, input: String): java.util.regex.Matcher =
+            matchers.getOrPut(pattern) { pattern.toPattern().matcher("") }.reset(input)
     }
 
     /** The last guide read that was kept back for losing most of its channels: its fingerprint and how many downloads in a row did. */
@@ -5070,7 +5059,6 @@ class LiveTvRepository @Inject constructor(
          * the file itself hasn't changed, so its later days come in (see buildProgramsInner).
          */
         private const val REUSE_MAX_AGE_MS = 20 * HOUR
-        private const val CHANNELS_CACHE_VERSION = 10
         private const val MAX_SAVED_LISTINGS = 300_000
         /** Titles guides use when they have no real listing. */
         private val PLACEHOLDER_TITLES = Regex(
@@ -5123,7 +5111,8 @@ class LiveTvRepository @Inject constructor(
         private val countryEnd = Regex("""(\.(com|co|net|tv))?\.[a-z]{2}$""", RegexOption.IGNORE_CASE)
 
         /** A guide or tvg-id as a name: "GloboSP.br" -> "globosp". */
-        internal fun idName(id: String): String = normalize(id.trim().replace(countryEnd, ""))
+        internal fun idName(id: String, matchers: GuideNameMatchers? = null): String =
+            normalize(countryEnd.matcher(id.trim(), matchers).replaceAll(""), matchers)
 
         /**
          * Country codes a guide id or a channel's tag can name, as the area they belong to. Places
@@ -5145,8 +5134,10 @@ class LiveTvRepository @Inject constructor(
         private val tagCountryRx = Regex("""^\s*[\[(]?([A-Za-z]{2})[\])]?\s*[|:\-]""")
 
         /** "TV1.bg" -> Bulgaria's area; null when the id names no country (or a language-like code). */
-        internal fun guideCountry(id: String): String? =
-            guideCountryRx.find(id.trim())?.groupValues?.get(1)?.lowercase()?.let { COUNTRY_AREA[it] }
+        internal fun guideCountry(id: String, matchers: GuideNameMatchers? = null): String? {
+            val match = guideCountryRx.matcher(id.trim(), matchers)
+            return if (match.find()) match.group(1)?.lowercase()?.let { COUNTRY_AREA[it] } else null
+        }
 
         /** "AT| TV1 HD" (or a group "AT | Sport") -> Austria's area; null when it doesn't say. */
         internal fun channelCountry(c: LiveChannel): String? =
@@ -5177,20 +5168,23 @@ class LiveTvRepository @Inject constructor(
         internal fun sameCountry(list: Collection<LiveChannel>, area: String?): Collection<LiveChannel> =
             if (area == null) list else list.filter { c -> channelCountry(c).let { it == null || it == area } }
 
-        internal fun normalize(name: String): String {
+        private fun Regex.matcher(input: String, matchers: GuideNameMatchers?): java.util.regex.Matcher =
+            matchers?.match(this, input) ?: toPattern().matcher(input)
+
+        internal fun normalize(name: String, matchers: GuideNameMatchers? = null): String {
             if (name.isEmpty()) return name
             // Common guide names have no prefix punctuation, brackets or stylized characters.
             if (name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == ' ' }) {
-                return name.lowercase().replace(qualityTokens, "").replace(" ", "")
+                return qualityTokens.matcher(name.lowercase(), matchers).replaceAll("").replace(" ", "")
             }
             // Fancy letters read as plain ones ("ᴿᴬᵂ ⁶⁰ᶠᵖˢ" is "RAW 60fps", so it's dropped like the
             // plain words are), and emoji or symbols in front ("📺 TV: A&E") don't hide the tag.
             val plain = if (name.all { it.code < 0x80 }) name else com.nuvio.tv.livetv.ui.ChannelNameSort.foldFancy(name)
             var n = plain.lowercase().trim()
-            n = n.replace(leadingSymbols, "")
-            n = n.replace(prefixToken, "")
-            n = n.replace(bracketed, " ")
-            n = n.replace(qualityTokens, " ")
+            n = leadingSymbols.matcher(n, matchers).replaceAll("")
+            n = prefixToken.matcher(n, matchers).replaceAll("")
+            n = bracketed.matcher(n, matchers).replaceAll(" ")
+            n = qualityTokens.matcher(n, matchers).replaceAll(" ")
             return n.filter { it.isLetterOrDigit() }
         }
     }

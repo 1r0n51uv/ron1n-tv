@@ -329,13 +329,15 @@ class LiveTvViewModel @Inject constructor(
     }
 
     private val guideFilteredChannels = combine(
-        displayChannels, repository.channels, guideFilters, guideFilterCoverage, hiddenEventKeys
+        displayChannels, repository.channels, guideFilters,
+        guideFilterCoverage.map { it.result }.distinctUntilChanged(), hiddenEventKeys
     ) { shown, original, filter, coverage, hiddenEvents ->
         if (!filter.active) shown else {
+            val listings = coverage?.forChannels(original)
             val allowed = original.asSequence().filter { channel ->
                 (filter.language != "en" || channel.key !in hiddenEvents) &&
                     filter.matchesLanguage(channel.name, channel.group, channel.guideLanguage) &&
-                    coverage.includes(channel.key, filter.listings)
+                    listings.allowsChannel(channel.key, filter.listings)
             }.mapTo(HashSet()) { it.key }
             shown.filter { it.key in allowed }
         }
@@ -397,12 +399,13 @@ class LiveTvViewModel @Inject constructor(
             if (repository.channels.value.isNotEmpty()) { softRetired = true; return@launch }
             val file = repository.softLaunchFile() ?: return@launch
             val key = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.playlistsKey(prefs.playlists.first().filter { it.liveEnabled }.map { it.id })
-            val snap = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.read(file, key) ?: return@launch
+            val snap = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.read(file, key, repository::indexedSavedGroup) ?: return@launch
             if (softRetired || repository.channels.value.isNotEmpty()) return@launch
             softLaunch.value = LiveTvUiState(
                 groups = snap.groups, selectedGroupId = snap.selectedGroupId, channels = snap.channels,
                 hasSources = true, orderableGroupIds = snap.orderableGroupIds, defaultGroupId = snap.defaultGroupId,
             )
+            if (snap.usedIndex) com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Guide opening group read from the saved channel index")
         }
         // Retired: the snapshot is let go once the real list is on screen.
         viewModelScope.launch { uiState.first { softRetired }; softLaunch.value = null }
@@ -429,9 +432,12 @@ class LiveTvViewModel @Inject constructor(
                 withContext(Dispatchers.IO) {
                     val file = repository.softLaunchFile() ?: return@withContext
                     val key = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.playlistsKey(prefs.playlists.first().filter { it.liveEnabled }.map { it.id })
+                    // All Channels and Favorites can also use the index for rows from their main playlist group.
+                    val group = shown.groupingBy { it.groupId }.eachCount().maxByOrNull { it.value }?.key
                     com.nuvio.tv.livetv.data.LiveTvSoftLaunch.write(
                         file, key,
                         com.nuvio.tv.livetv.data.LiveTvSoftLaunch.Snapshot(ui.groups, ui.selectedGroupId, ui.defaultGroupId, ui.orderableGroupIds, shown),
+                        group?.let { repository.indexedSavedGroup(it) },
                     )
                 }
             }
@@ -450,6 +456,12 @@ class LiveTvViewModel @Inject constructor(
         val pos = catchupPositionMs()
         return if (s == null || pos == null) false else {
             val absolute = s.program.startMs + pos
+            // Caught up with what the provider has (a replay is asked for up to just before the
+            // moment it was started): nothing newer to ask for, so carry on live.
+            if (s.recordingId == null && System.currentTimeMillis() - absolute < 60_000L) {
+                backToLive(s.channel)
+                return true
+            }
             val at = programs.value[s.channel.key].orEmpty().firstOrNull { absolute >= it.startMs && absolute < it.stopMs } ?: s.program
             playCatchup(s.channel, at, absolute - at.startMs)
         }
@@ -1613,7 +1625,7 @@ class LiveTvViewModel @Inject constructor(
 
     // ------------------------------------------------------------ show details on demand
 
-    private val detailCache = com.nuvio.tv.livetv.data.boundedCache<String, EpgProgram>(800)
+    private val detailCache = GuideDetailsCache(repository::programDetails)
 
     /**
      * A show with its full details (description, cast, category, year). The guide keeps only
@@ -1622,20 +1634,8 @@ class LiveTvViewModel @Inject constructor(
      */
     suspend fun details(channelKey: String, program: EpgProgram): EpgProgram {
         if (!repository.lightPrograms || program.description != null || program.people.isNotEmpty()) return program
-        val key = "$channelKey|${program.startMs}"
-        detailCache[key]?.let { return it }
-        val shift = settings.value.epgOffsetMinutes * 60_000L
-        val full = repository.programDetails(channelKey, program.startMs - shift) ?: return program
-        val merged = program.copy(
-            description = full.description,
-            category = full.category,
-            year = full.year,
-            people = full.people,
-            episode = program.episode ?: full.episode,
-            icon = program.icon ?: full.icon
-        )
-        detailCache[key] = merged
-        return merged
+        val version = GuideDetailsVersion(guideGeneration.value, settings.value.epgOffsetMinutes)
+        return detailCache.get(channelKey, program, version)
     }
 
     // ------------------------------------------------------------ 24/7 channels

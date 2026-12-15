@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- ron1n-tv: traduzioni italiane che mancano a Nuvio (file a parte, così gli aggiornamenti non vanno in conflitto). -->
 <resources>
+    <string name="livetv_guide_filter_unknown_help">Attiva «Includi lingue sconosciute» nei Filtri canali per vedere i canali senza lingua indicata.</string>
 </resources>

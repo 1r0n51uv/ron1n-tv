@@ -1090,12 +1090,11 @@ private fun LiveTvGuideScreenBody(
             return@produceState
         }
         val p = headerBlock?.program ?: return@produceState
-        // The guide's own image for the show (if it has one) straight away; your addon's
-        // poster replaces it when found.
+        // Your poster service's poster; the guide's own image for the show only if it has none.
+        // (The channel logo shows meanwhile, so one picture doesn't flash into another.)
         if (LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState // channel logo
-        value = p.icon
         delay(if (legacyGuide) 800L else 250L) // don't look up every show while scrolling quickly (slower on Android 8.0)
-        viewModel.posterFor(p.title, p, headerChannel)?.let { value = it }
+        value = viewModel.posterFor(p.title, p, headerChannel) ?: p.icon?.takeIf { it.isNotBlank() }
     }
 
     fun ensureRowVisible(target: Int) {
@@ -1353,6 +1352,7 @@ private fun LiveTvGuideScreenBody(
     FrameMeter("Guide")
     androidx.compose.runtime.CompositionLocalProvider(
         LocalShowDetails provides { key, p -> viewModel.details(key, p) },
+        LocalGuideDetailsVersion provides GuideDetailsVersion(guideGeneration, settings.epgOffsetMinutes),
         LocalChannelAbout provides { ch, title -> viewModel.channelAbout(ch, title) },
         LocalRepeatLiveTextMarquee provides false
     ) {
@@ -1648,7 +1648,7 @@ private fun LiveTvGuideScreenBody(
                             // Channel filters on: a small reminder, so filtered-out channels don't look missing.
                             if (!epgUnassignedOnly && channelFilters.active) {
                                 Spacer(Modifier.width(6.dp))
-                                GuideFilteredTag(channelFilters, guideScale(settings), Modifier.weight(1f, fill = false))
+                                GuideFilteredTag(channelFilters, filterCoverage, guideScale(settings), Modifier.weight(1f, fill = false))
                             }
                         }
                         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1995,7 +1995,13 @@ private fun LiveTvGuideScreenBody(
                             )
                             channels.isEmpty() && channelFilters.active -> EmptyGuideMessage(
                                 title = guideFilterMessage(channelFilters, filterCoverage),
-                                body = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.livetv_guide_filter_empty_help),
+                                body = androidx.compose.ui.res.stringResource(
+                                    if (channelFilters.language.isNotEmpty() &&
+                                        channelFilters.language != com.nuvio.tv.livetv.model.GuideChannelLanguages.UNKNOWN &&
+                                        !channelFilters.includeUnknown
+                                    ) com.nuvio.tv.R.string.livetv_guide_filter_unknown_help
+                                    else com.nuvio.tv.R.string.livetv_guide_filter_empty_help
+                                ),
                                 action = null
                             )
                             channels.isEmpty() && ui.selectedGroupId == ChannelGroup.SEARCH -> EmptyGuideMessage(

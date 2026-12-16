@@ -185,17 +185,18 @@ class PlayerNextEpisodeRulesTest {
     )
 
     @Test
-    fun `an outro starting after the end of the file falls back to the percentage threshold`() {
+    fun `an outro starting after the end of the file falls back to the lead before the end`() {
         val mode = NextEpisodeThresholdMode.PERCENTAGE
-        // 99% of 2428 s is 2403.72 s.
-        assertFalse(shouldShowWithOutro(positionMs = 2_403_000L, durationMs = 2_428_000L, mode = mode))
-        assertTrue(shouldShowWithOutro(positionMs = 2_404_000L, durationMs = 2_428_000L, mode = mode))
+        // 99% di 2428 s sono 24 s dalla fine, ma senza tempi la scheda compare 90 s prima.
+        assertFalse(shouldShowWithOutro(positionMs = 2_337_000L, durationMs = 2_428_000L, mode = mode))
+        assertTrue(shouldShowWithOutro(positionMs = 2_338_000L, durationMs = 2_428_000L, mode = mode))
     }
 
     @Test
     fun `an outro starting after the end of the file falls back to the minutes threshold`() {
-        assertFalse(shouldShowWithOutro(positionMs = 2_367_000L, durationMs = 2_428_000L))
-        assertTrue(shouldShowWithOutro(positionMs = 2_368_000L, durationMs = 2_428_000L))
+        // 1 minuto delle impostazioni è meno dei 90 s di anticipo minimo.
+        assertFalse(shouldShowWithOutro(positionMs = 2_337_000L, durationMs = 2_428_000L))
+        assertTrue(shouldShowWithOutro(positionMs = 2_338_000L, durationMs = 2_428_000L))
     }
 
     @Test

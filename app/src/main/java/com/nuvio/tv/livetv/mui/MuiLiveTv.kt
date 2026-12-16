@@ -149,9 +149,16 @@ internal fun MuiLiveTvScreen(
     onOpenSportsGame: (String) -> Unit = {},
     /** True while the floating navigation pill sits in the top-left corner: the top bar starts after it. */
     reserveNavPill: Boolean = false,
+    /** True when the page that took over is somewhere else than Live TV's own pages (settings, recordings, search…). */
+    leftLiveTv: () -> Boolean = { true },
     viewModel: LiveTvViewModel = hiltViewModel(),
 ) {
     val vm = viewModel
+    // Left Live TV for somewhere else: Recently Watched shows its real order when you come back (as in the classic guide).
+    val leftCheck = androidx.compose.runtime.rememberUpdatedState(leftLiveTv)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (leftCheck.value()) vm.releaseRecentOrder() }
+    }
     val ui by vm.uiState.collectAsStateWithLifecycle()
     val pb by vm.playbackState.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -170,17 +177,22 @@ internal fun MuiLiveTvScreen(
     var full by remember { mutableStateOf(false) }
     // Settings > Live TV > Opening Live TV > "Open Live TV on tab": the Guide (the default), Channels, or the tab used
     // last on this TV (kept on the TV only, not synced).
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
     val tabStore = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mui_live_tv", android.content.Context.MODE_PRIVATE)
-    var tab by rememberSaveable {
-        mutableIntStateOf(
-            when (vm.settings.value.openLiveTvTab) {
-                "channels" -> 0
-                "last" -> tabStore.getInt("last_tab", 1)
-                else -> 1
-            }
-        )
+    fun openingTab() = when (vm.settings.value.openLiveTvTab) {
+        "channels" -> 0
+        "last" -> tabStore.getInt("last_tab", 1)
+        else -> 1
     }
-    LaunchedEffect(tab) { tabStore.edit().putInt("last_tab", tab).apply() }
+    var tab by rememberSaveable { mutableIntStateOf(openingTab()) }
+    // Right after the app starts the saved settings may not be read yet: pick the opening tab again once they are.
+    var tabFromSettings by rememberSaveable { mutableStateOf(vm.settingsLoaded.value) }
+    val settingsLoaded by vm.settingsLoaded.collectAsStateWithLifecycle()
+    LaunchedEffect(settingsLoaded) {
+        if (settingsLoaded && !tabFromSettings) { tabFromSettings = true; tab = openingTab() }
+    }
+    LaunchedEffect(tab, tabFromSettings) { if (tabFromSettings) tabStore.edit().putInt("last_tab", tab).apply() }
+
     var guideShowMenu by remember { mutableStateOf<Pair<LiveChannel, EpgProgram?>?>(null) }
     var guideProgramInfo by remember { mutableStateOf<Pair<LiveChannel, EpgProgram>?>(null) }
     var guideFixMatch by remember { mutableStateOf<Pair<LiveChannel, EpgProgram>?>(null) }
@@ -341,7 +353,7 @@ internal fun MuiLiveTvScreen(
             LiveTvFullscreen.pending = false
             com.nuvio.tv.livetv.record.RecordingLaunch.take()?.let { r ->
                 if (!vm.playRecording(r.recordingId, r.fromStart, r.poster)) {
-                    LiveTvNotice.show("That recording can't be played")
+                    LiveTvNotice.show(appCtx.getString(R.string.iptv_guide_recording_cant_play))
                     com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()?.let { onReturnTo(it) }
                     return@LaunchedEffect
                 }
@@ -395,7 +407,7 @@ internal fun MuiLiveTvScreen(
             if (channel == null || source.currentProfile.value != h.profileId || !source.mayPlay(channel)) {
                 vm.playback.stop()
                 com.nuvio.tv.livetv.sports.SportsWatchLaunch.cancelSingleHandoff(h)
-                LiveTvNotice.show("This stream is no longer available for this profile.")
+                LiveTvNotice.show(appCtx.getString(R.string.iptv_guide_stream_unavailable))
                 return@LaunchedEffect
             }
             vm.preview(channel)
@@ -424,12 +436,32 @@ internal fun MuiLiveTvScreen(
     // Guide display > Background color: "Auto" keeps the new look's flat background; any other choice paints that backdrop.
     androidx.compose.runtime.SideEffect { Mui.backdrop = settings.guideBackdrop }
     val backdrop = if (full) Modifier.background(Color.Black) else Modifier.muiScreenBackground()
+    val noPrevious = stringResource(R.string.remote_no_previous_channel)
     val overlayOpen = channelMenu != null || groupMenu != null || pinFor != null || toolsOpen || displayOpen || searchOpen ||
         pastShowsFor != null || guideShowMenu != null || guideProgramInfo != null || guideFixMatch != null ||
         playlistMenu != null || stationPicker != null
+    // Group duplicate channels: the highlighted station's copies are checked quietly in the background (as in the classic
+    // guide), so OK plays a copy that works.
+    if (!full && !overlayOpen && settings.groupDuplicateChannels) {
+        lastChannel?.let { k -> com.nuvio.tv.livetv.ui.stationChecks(vm, k, ui.alternatives(k)) }
+    }
+    // As in the classic guide: left alone for 2 minutes on the guide or the channel list while something plays (no menu
+    // open, the app in front), Live TV goes back to full screen on it.
+    var lastKeyAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(lastKeyAt, full, overlayOpen, pb.channelKey, windowFocused) {
+        if (full || overlayOpen || !windowFocused || pb.channelKey == null) return@LaunchedEffect
+        val wait = GUIDE_IDLE_FULL_SCREEN_MS - (System.currentTimeMillis() - lastKeyAt)
+        delay(wait.coerceAtLeast(5_000L))
+        if (vm.playbackState.value.channelKey == null || vm.playbackState.value.error != null) return@LaunchedEffect
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Guide left alone for 2 min: full screen")
+        goFull()
+    }
+    LaunchedEffect(full, windowFocused) { lastKeyAt = System.currentTimeMillis() }
     Box(
         Modifier.fillMaxSize().muiKeySound().then(backdrop).onGloballyPositioned { rootPos = it.positionInWindow() }
             .onPreviewKeyEvent { e ->
+                lastKeyAt = System.currentTimeMillis()
                 if (full || overlayOpen) return@onPreviewKeyEvent false
                 val native = e.nativeKeyEvent
                 val down = e.type == KeyEventType.KeyDown
@@ -459,7 +491,7 @@ internal fun MuiLiveTvScreen(
                 if (first && native.keyCode == android.view.KeyEvent.KEYCODE_LAST_CHANNEL) {
                     vm.previousChannel()?.let { ch ->
                         if (!vm.settings.value.showPreview || vm.settings.value.openFullscreenOnSelect) goFull(ch) else vm.preview(ch)
-                    } ?: LiveTvNotice.show("No previous channel")
+                    } ?: LiveTvNotice.show(noPrevious)
                     return@onPreviewKeyEvent true
                 }
                 // 0-9: type a channel number; the highlight goes there a moment after the last digit.
@@ -509,10 +541,6 @@ internal fun MuiLiveTvScreen(
                     onChannelFocus = { lastChannel = it },
                     onTab = { tab = it },
                     onSearch = { searchOpen = true },
-                    onNuvioSearch = {
-                        com.nuvio.tv.livetv.ui.LiveTvSearchBridge.origin.value = com.nuvio.tv.livetv.ui.LiveTvSearchBridge.GUIDE
-                        onFindInNuvio("")
-                    },
                     onShowMenu = { ch, p ->
                         guideCellFocus = MuiFocusMemory.last
                         guideShowMenu = ch to p
@@ -629,7 +657,7 @@ internal fun MuiLiveTvScreen(
         pinFor?.let { g ->
             var pinWrong by remember(g.id) { mutableStateOf(0) }
             MuiPinDialog(
-                title = "Enter your PIN", subtitle = g.title, confirmLabel = "Unlock",
+                title = stringResource(R.string.iptv_guide_pin_locked_title, g.title), subtitle = null, confirmLabel = stringResource(R.string.profile_pin_unlock_action),
                 wrongCount = pinWrong,
                 onDone = { pin ->
                     if (vm.unlockGroup(g, pin)) { vm.selectGroup(g.id); if (tab == 0) jumpGroup = g.id; pinFor = null }
@@ -643,7 +671,7 @@ internal fun MuiLiveTvScreen(
                 title = stringResource(R.string.mui_search_channels), initial = ui.searchQuery,
                 onDone = { q ->
                     searchOpen = false
-                    if (q.isBlank()) vm.leaveSearch() else { vm.setSearchQuery(q); jumpGroup = ChannelGroup.SEARCH }
+                    if (q.isBlank()) vm.leaveSearch() else { vm.setSearchQuery(q); if (tab == 0) jumpGroup = ChannelGroup.SEARCH }
                 },
                 onClose = { searchOpen = false },
             )
@@ -787,9 +815,8 @@ private fun MuiBrowse(
     focusTick: Int,
     onChannelFocus: (String) -> Unit,
     onTab: (Int) -> Unit,
+    /** Search (the Search row at the top of the group lists): filters the guide to matching channels and shows. */
     onSearch: () -> Unit,
-    /** The round Search button: Nuvio's full search, opened as a search from the guide. */
-    onNuvioSearch: () -> Unit = {},
     /** A show's menu in the guide (the screen draws it, over everything). */
     /** Opens the Past shows panel of a channel with catch-up (board 43). */
     onPastShows: (LiveChannel) -> Unit = {},
@@ -1013,9 +1040,10 @@ private fun MuiBrowse(
                     true
                 } else false
             }
-            MuiPill(stringResource(R.string.iptv_settings_channels), selected = tab == 0, requester = tabReq0, vector = Icons.Filled.Tv, modifier = downToList, height = MuiTopBarHeight, onClick = { onTab(0) })
+            // Like the round top buttons: the tab you are on shows its name, the other is just its icon until highlighted.
+            MuiTopRound(Icons.Filled.CalendarMonth, stringResource(R.string.iptv_settings_guide), selected = tab == 1, modifier = downToList, requester = tabReq1, showName = tab == 1, onClick = { onTab(1) })
             Spacer(Modifier.width(10.dp))
-            MuiPill(stringResource(R.string.iptv_settings_guide), selected = tab == 1, requester = tabReq1, vector = Icons.Filled.CalendarMonth, modifier = downToList, height = MuiTopBarHeight, onClick = { onTab(1) })
+            MuiTopRound(Icons.Filled.Tv, stringResource(R.string.iptv_settings_channels), selected = tab == 0, modifier = downToList, requester = tabReq0, showName = tab == 0, onClick = { onTab(0) })
             val guideFilters = vm.guideFilters.collectAsStateWithLifecycle().value
             if (tab == 1 && guideFilters.active) {
                 val coverage by vm.guideFilterCoverage.collectAsStateWithLifecycle()
@@ -1029,11 +1057,9 @@ private fun MuiBrowse(
                 )
             }
             Spacer(Modifier.weight(1f))
-            MuiRoundButton(Icons.Filled.Search, stringResource(R.string.nav_search), size = MuiTopBarHeight, onClick = onNuvioSearch)
-            Spacer(Modifier.width(10.dp))
             MuiTopRound(Icons.Filled.Tune, stringResource(R.string.mui_guide_tools), requester = toolsFocus, onClick = onTools)
             Spacer(Modifier.width(18.dp))
-            MuiText(clock, size = 15, weight = FontWeight.SemiBold, color = Mui.Dim)
+            MuiBarClock(clock)
         }
         Spacer(Modifier.height(if (tab == 1) 8.dp else 29.dp))
 
@@ -1049,7 +1075,9 @@ private fun MuiBrowse(
                 groups = groups,
                 onPickLocked = onPickGroup,
                 onGroupMenu = onGroupMenu,
-                onSearch = onNuvioSearch,
+                onSearch = onSearch,
+                searchQuery = ui.searchQuery,
+                searchingShows = ui.searchingShows,
                 onShowMenu = onShowMenu,
                 onBackToToday = { onGuideDay(today.toEpochDay()) },
                 onUpToTabs = { runCatching { tabReq1.requestFocus() } },
@@ -1170,10 +1198,10 @@ private fun MuiBrowse(
                         } else false
                     },
             ) {
-                if (ui.channels.isEmpty()) {
+                if (ui.channels.isEmpty() && !(ui.selectedGroupId == ChannelGroup.SEARCH && ui.searchingShows)) {
                     MuiText(
-                        if (!ui.hasSources) stringResource(R.string.mui_add_playlist_hint) else stringResource(R.string.mui_no_channels_here),
-                        size = 17, color = Mui.Dim, modifier = Modifier.padding(24.dp),
+                        muiEmptyChannelsText(vm, ui.selectedGroupId, ui.searchQuery, ui.hasSources),
+                        size = 17, color = Mui.Dim, maxLines = 6, modifier = Modifier.padding(24.dp),
                     )
                 }
                 MuiCenterScroll {
@@ -1381,7 +1409,8 @@ private fun ChannelRow(
                     if (marks.live) GuideTitleTag(stringResource(R.string.home_hero_live), Mui.Live)
                     if (marks.isNew) GuideTitleTag(stringResource(R.string.iptv_panel_new), Mui.accent)
                 }
-                else if (!settings.showChannelNames && !settings.showChannelLogos) MuiText(ch.name, size = 17, weight = FontWeight.SemiBold)
+                // Nothing listed and names off: the channel's name, so the row is never blank.
+                else if (!settings.showChannelNames) MuiText(ch.name, size = 17, weight = FontWeight.SemiBold, color = if (settings.showChannelLogos) Mui.Dim else Mui.Text)
             }
             if (favorite) Icon(Icons.Filled.Star, null, tint = Mui.Star, modifier = Modifier.padding(start = 8.dp).size(20.dp))
             if (playing) MuiPlayingBars(Modifier.padding(start = 10.dp), color = accent, size = 22.dp)
@@ -1556,5 +1585,29 @@ private fun MuiPlaylistHeading(
             // Folded with the group you are in inside it: a dot instead of the count, so you can tell where it went.
             MuiText(if (folded && holdsSelected) "•" else "${e.headingCount}", size = 14, weight = FontWeight.SemiBold, color = Mui.Dim)
         }
+    }
+}
+
+/** The guide or channel list left alone this long while something plays: back to full screen (as in the classic guide). */
+private const val GUIDE_IDLE_FULL_SCREEN_MS = 2 * 60_000L
+
+/**
+ * What an empty channel list says (as the classic guide did): no playlists yet, still loading (a first import can take
+ * minutes), Channel filters hiding everything, a search with no matches, or simply nothing in this group.
+ */
+@Composable
+internal fun muiEmptyChannelsText(vm: LiveTvViewModel, groupId: String, searchQuery: String, hasSources: Boolean): String {
+    val status by vm.status.collectAsStateWithLifecycle()
+    val filters by vm.guideFilters.collectAsStateWithLifecycle()
+    val coverage by vm.guideFilterCoverage.collectAsStateWithLifecycle()
+    return when {
+        !hasSources -> stringResource(R.string.mui_add_playlist_hint)
+        status.loading -> (status.message ?: stringResource(R.string.iptv_backup_order_loading)) + "\n" + stringResource(R.string.iptv_guide_loading_body)
+        filters.active -> com.nuvio.tv.livetv.ui.guideFilterMessage(filters, coverage) + "\n" + stringResource(
+            if (filters.language.isNotEmpty() && filters.language != com.nuvio.tv.livetv.model.GuideChannelLanguages.UNKNOWN && !filters.includeUnknown)
+                R.string.livetv_guide_filter_unknown_help else R.string.livetv_guide_filter_empty_help
+        )
+        groupId == ChannelGroup.SEARCH && searchQuery.isNotBlank() -> stringResource(R.string.iptv_guide_no_channels_match, searchQuery)
+        else -> stringResource(R.string.mui_no_channels_here)
     }
 }

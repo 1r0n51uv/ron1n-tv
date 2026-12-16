@@ -74,6 +74,7 @@ import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.launch
 import java.util.Locale
+import com.nuvio.tv.livetv.mui.muiPageFrame
 
 private const val TAB_MOVIES = 0
 private const val TAB_SERIES = 1
@@ -190,7 +191,7 @@ internal fun PlaylistDownloadsScreen(
                 // While a show's folder is open the page underneath can't take the highlight.
                 .focusProperties { enter = { if (openShow != null) FocusRequester.Cancel else FocusRequester.Default } }
                 .focusGroup()
-                .padding(start = if (modern) 40.dp else 56.dp, end = if (modern) 40.dp else 48.dp, top = if (modern) 26.dp else 32.dp)
+                .then(if (modern) Modifier.muiPageFrame() else Modifier.padding(start = 56.dp, end = 48.dp, top = 32.dp))
         ) {
             if (modern) MuiDownloadsHeader(
                 tab = modernTab,
@@ -371,7 +372,7 @@ internal fun PlaylistDownloadsScreen(
 
         shows.firstOrNull { it.key == confirmShow }?.let { s ->
             val removeFailed = stringResource(R.string.iptv_od_remove_failed)
-            NuvioDialog(onDismiss = { confirmShow = null }, title = stringResource(R.string.iptv_od_remove_all_of, s.name),
+            com.nuvio.tv.livetv.ui.ModernGuideTheme { NuvioDialog(onDismiss = { confirmShow = null }, title = stringResource(R.string.iptv_od_remove_all_of, s.name),
                 subtitle = stringResource(R.string.iptv_od_episodes_with_files, s.episodes.size)) {
                 SettingsActionRow(stringResource(R.string.iptv_od_keep), subtitle = null, onClick = { confirmShow = null })
                 SettingsActionRow(stringResource(R.string.iptv_od_remove_all), subtitle = null, onClick = {
@@ -383,7 +384,7 @@ internal fun PlaylistDownloadsScreen(
                         if (!ok) notify(removeFailed)
                     }
                 })
-            }
+            } }
         }
 
         entries.firstOrNull { it.id == selectedId }?.let { entry ->
@@ -392,7 +393,7 @@ internal fun PlaylistDownloadsScreen(
             val active = entry.status == VodDownloadStatus.QUEUED || entry.status == VodDownloadStatus.DOWNLOADING
             val reconnect = stringResource(R.string.iptv_od_reconnect, entry.folderLabel)
             if (confirmRemoval) {
-                NuvioDialog(onDismiss = dismiss,
+                com.nuvio.tv.livetv.ui.ModernGuideTheme { NuvioDialog(onDismiss = dismiss,
                     title = stringResource(if (active) R.string.iptv_od_cancel_q else R.string.iptv_od_remove_q),
                     subtitle = entry.title) {
                     SettingsActionRow(stringResource(R.string.iptv_od_keep), subtitle = null, onClick = dismiss)
@@ -402,9 +403,9 @@ internal fun PlaylistDownloadsScreen(
                             else notify(reconnect)
                         }
                     })
-                }
+                } }
             } else {
-                NuvioDialog(onDismiss = dismiss, title = entry.title,
+                com.nuvio.tv.livetv.ui.ModernGuideTheme { NuvioDialog(onDismiss = dismiss, title = entry.title,
                     subtitle = if (unavailable) stringResource(R.string.iptv_od_reconnect_check, entry.folderLabel)
                         else entry.downloadStatusLabel()) {
                     if (complete) {
@@ -431,7 +432,7 @@ internal fun PlaylistDownloadsScreen(
                     }
                     SettingsActionRow(stringResource(if (active) R.string.iptv_od_cancel_download else R.string.iptv_od_remove_download),
                         subtitle = null, onClick = { confirmRemoval = true })
-                }
+                } }
             }
         }
 
@@ -449,7 +450,7 @@ internal fun PlaylistDownloadsScreen(
                 PlaylistDownloadFolderPicker(profile, onChosen = {}, onDismiss = { moveChoose = false }, onPicked = start)
             } else {
                 val from = picked.map { it.folderLabel }.distinct().joinToString(", ")
-                NuvioDialog(
+                com.nuvio.tv.livetv.ui.ModernGuideTheme { NuvioDialog(
                     onDismiss = { moveIds = null },
                     title = stringResource(R.string.iptv_od_move_title),
                     subtitle = if (places?.isEmpty() == true) stringResource(R.string.iptv_od_move_none_here)
@@ -462,18 +463,18 @@ internal fun PlaylistDownloadsScreen(
                     }
                     SettingsActionRow(stringResource(R.string.iptv_od_move_choose_folder),
                         subtitle = stringResource(R.string.iptv_od_move_choose_hint), onClick = { moveChoose = true })
-                }
+                } }
             }
         }
         if (confirmStopMove) {
             if (moving == null) confirmStopMove = false
-            else NuvioDialog(onDismiss = { confirmStopMove = false }, title = stringResource(R.string.iptv_od_moving_q),
+            else com.nuvio.tv.livetv.ui.ModernGuideTheme { NuvioDialog(onDismiss = { confirmStopMove = false }, title = stringResource(R.string.iptv_od_moving_q),
                 subtitle = moving?.title) {
                 SettingsActionRow(stringResource(R.string.iptv_od_moving_stop), subtitle = null, onClick = {
                     confirmStopMove = false; downloads.stopMove()
                 })
                 SettingsActionRow(stringResource(R.string.iptv_od_moving_keep), subtitle = null, onClick = { confirmStopMove = false })
-            }
+            } }
         }
         // ---- A move going on: what's moving and how far along (like moving recordings).
         moving?.let { m ->

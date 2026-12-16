@@ -18,12 +18,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.FilterNone
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -48,9 +61,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.mui.Mui
+import com.nuvio.tv.livetv.mui.MuiActionRound
 import com.nuvio.tv.livetv.mui.MuiFocusBox
 import com.nuvio.tv.livetv.mui.MuiLogo
 import com.nuvio.tv.livetv.mui.MuiPill
@@ -65,6 +80,8 @@ import com.nuvio.tv.livetv.mui.MuiTitleHero
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.nuvio.tv.livetv.mui.MuiTopBarGap
+import com.nuvio.tv.livetv.mui.muiTopBarRow
 
 /*
  * The Recordings page in the Modern look (the approved "Recordings" board): the title with its tabs
@@ -87,27 +104,29 @@ internal fun MuiRecordingsHeader(
     onSettings: () -> Unit,
     onNew: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MuiText(stringResource(R.string.home_rows_recordings_title), size = 24, strong = true, modifier = Modifier.padding(end = 10.dp))
+    Row(Modifier.muiTopBarRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MuiTopBarGap)) {
         // Coming in from above or below lands on the tab you're on; highlighting a tab opens it.
         Row(
             Modifier.focusProperties { enter = { tabReqs[tab] } }.focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The tab you're on shows its name (and count); the others are round icons with the count as a small badge.
             fun label(base: String, count: Int) = if (count > 0) "$base · $count" else base
+            data class RecTab(val text: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val count: Int, val index: Int)
             listOf(
-                label(stringResource(R.string.iptv_rec_tab_recorded), 0) to TAB_RECORDED,
-                label(stringResource(R.string.iptv_rec_tab_scheduled), scheduledCount) to TAB_SCHEDULED,
-                label(stringResource(R.string.iptv_rec_tab_series), seriesCount) to TAB_SERIES,
-            ).forEach { (text, index) ->
-                MuiPill(
-                    text = text,
-                    selected = tab == index,
-                    requester = tabReqs[index],
-                    height = MuiTopBarHeight,
-                    onFocusChange = { if (it && tab != index) onTab(index) },
-                    onClick = { onTab(index) },
+                RecTab(stringResource(R.string.iptv_rec_tab_recorded), Icons.Filled.FiberManualRecord, 0, TAB_RECORDED),
+                RecTab(stringResource(R.string.iptv_rec_tab_scheduled), Icons.Filled.Schedule, scheduledCount, TAB_SCHEDULED),
+                RecTab(stringResource(R.string.iptv_rec_tab_series), Icons.Filled.VideoLibrary, seriesCount, TAB_SERIES),
+            ).forEach { t ->
+                MuiTopRound(
+                    t.icon, label(t.text, t.count),
+                    selected = tab == t.index,
+                    requester = tabReqs[t.index],
+                    showName = tab == t.index,
+                    badge = if (t.count > 0) (if (t.count > 99) "99+" else t.count.toString()) else null,
+                    onFocusChange = { if (it && tab != t.index) onTab(t.index) },
+                    onClick = { onTab(t.index) },
                 )
             }
         }
@@ -115,13 +134,7 @@ internal fun MuiRecordingsHeader(
         if (freeText != null) MuiText(freeText, size = 14, color = Mui.Dim)
         // A plain round ⚙ like the other round buttons; its name shows beside it while highlighted.
         MuiTopRound(Icons.Default.Settings, stringResource(R.string.iptv_rec_settings_cd), onClick = onSettings)
-        MuiPill(
-            text = stringResource(R.string.iptv_rec_new_button),
-            selected = false,
-            requester = newRequester,
-            height = MuiTopBarHeight,
-            onClick = onNew,
-        )
+        MuiTopRound(Icons.Filled.Add, stringResource(R.string.iptv_rec_new_button), requester = newRequester, onClick = onNew)
     }
 }
 
@@ -269,7 +282,14 @@ internal fun MuiRecordedTab(
                 ).joinToString(" · ")
                 val nextMs = if (entry is RecordedShow) nextOf(entry.title) else null
                 val recordingNow = eps.any { it.isRecording }
+                // A recording on its own (no folder of episodes): show where you are in it, like an episode row does.
+                val oneOff = entry !is RecordedShow && !recordingNow && newest.status != RecordingStatus.FAILED
+                val (oneWatched, oneResume) = states.firstOrNull() ?: (false to null)
+                val oneLeft = oneResume?.let { ms -> ((newest.durationSec * 1000 - ms) / 60_000).toInt().coerceAtLeast(1) }
                 MuiTitleRow(
+                    watched = oneOff && oneWatched,
+                    progress = if (oneOff && oneResume != null && newest.durationSec > 0) (oneResume / 1000.0 / newest.durationSec).toFloat() else null,
+                    state = if (oneOff) ({ MuiRecStateTag(oneWatched, oneLeft) }) else null,
                     extra = listOf(channelLine, detailLine).filter { it.isNotBlank() },
                     tag = when {
                         recordingNow -> stringResource(R.string.iptv_rec_info_recording_now).uppercase()
@@ -350,11 +370,11 @@ internal fun MuiRecordedTab(
                 title = showTitle,
                 facts = facts,
                 description = titleArt?.about ?: if (!series) recordingAbout(single, about) else null,
-                height = 300.dp,
+                height = if (series) 170.dp else 300.dp,
                 people = people,
-                descriptionLines = if (series) 3 else 5,
-                fill = !series,
-                modifier = if (series) Modifier else Modifier.weight(1f),
+                descriptionLines = if (series) 2 else 5,
+                fill = true,
+                modifier = Modifier.weight(1f),
             )
             // ---- The buttons. Hold OK (or Menu) on one: the recording's options.
             val failed = single.status == RecordingStatus.FAILED
@@ -369,32 +389,31 @@ internal fun MuiRecordedTab(
                     val next = byAired.firstOrNull { states[it.id]?.second != null }
                         ?: byAired.firstOrNull { states[it.id]?.first == false }
                         ?: eps.maxByOrNull { airedOf(it) } ?: single
-                    MuiPill(
-                        stringResource(R.string.mui_play_next) + " · " + episodeLabel(context, next),
-                        selected = false, requester = buttonReq, height = 40.dp,
-                        onLong = { onMenu(next) }, onClick = { onPlay(next) },
+                    MuiActionRound(
+                        androidx.compose.material.icons.Icons.Filled.PlayArrow, stringResource(R.string.mui_play_next) + " · " + episodeLabel(context, next),
+                        requester = buttonReq, onLong = { onMenu(next) }, onClick = { onPlay(next) },
                     )
                     if (rule != null) {
-                        MuiPill(stringResource(R.string.mui_rec_series_options), selected = false, height = 40.dp, onClick = { onSeriesOptions(rule) })
-                        if (!rule.matchKeyword) MuiPill(stringResource(R.string.iptv_series_backup_title), selected = false, height = 40.dp, onClick = { onSeriesBackups(rule) })
+                        MuiActionRound(androidx.compose.material.icons.Icons.Filled.Tune, stringResource(R.string.mui_rec_series_options), onClick = { onSeriesOptions(rule) })
+                        if (!rule.matchKeyword) MuiActionRound(androidx.compose.material.icons.Icons.Filled.FilterNone, stringResource(R.string.iptv_series_backup_title), onClick = { onSeriesBackups(rule) })
                     }
-                    if (onMove != null) MuiPill(stringResource(R.string.iptv_rec_move_all_to), selected = false, height = 40.dp, onClick = { onMove(eps) })
-                    MuiPill(stringResource(R.string.iptv_rec_delete_all), selected = false, height = 40.dp, onClick = { onDeleteAll(shown) })
+                    if (onMove != null) MuiActionRound(androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_rec_move_all_to), onClick = { onMove(eps) })
+                    MuiActionRound(androidx.compose.material.icons.Icons.Filled.Delete, stringResource(R.string.iptv_rec_delete_all), onClick = { onDeleteAll(shown) })
                 } else {
                     val resumeMs = states[single.id]?.second
-                    MuiPill(
-                        stringResource(if (resumeMs != null) R.string.detail_btn_resume else R.string.iptv_od_play),
-                        selected = false, requester = buttonReq, height = 40.dp,
-                        onLong = { onMenu(single) }, onClick = { onPlay(single) },
+                    MuiActionRound(
+                        androidx.compose.material.icons.Icons.Filled.PlayArrow, stringResource(if (resumeMs != null) R.string.detail_btn_resume else R.string.iptv_od_play),
+                        requester = buttonReq, onLong = { onMenu(single) }, onClick = { onPlay(single) },
                     )
-                    if (resumeMs != null && !failed) MuiPill(stringResource(R.string.iptv_rec_play_from_beginning), selected = false, height = 40.dp, onLong = { onMenu(single) }, onClick = { onPlayFromStart(single) })
-                    if (onMove != null && !single.isRecording && !failed) MuiPill(stringResource(R.string.iptv_rec_move_to), selected = false, height = 40.dp, onLong = { onMenu(single) }, onClick = { onMove(listOf(single)) })
-                    MuiPill(stringResource(R.string.action_delete), selected = false, height = 40.dp, onLong = { onMenu(single) }, onClick = { onDelete(single) })
+                    if (resumeMs != null && !failed) MuiActionRound(androidx.compose.material.icons.Icons.Filled.Replay, stringResource(R.string.iptv_rec_play_from_beginning), onLong = { onMenu(single) }, onClick = { onPlayFromStart(single) })
+                    if (onMove != null && !single.isRecording && !failed) MuiActionRound(androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_rec_move_to), onLong = { onMenu(single) }, onClick = { onMove(listOf(single)) })
+                    MuiActionRound(androidx.compose.material.icons.Icons.Filled.Delete, stringResource(R.string.action_delete), onLong = { onMenu(single) }, onClick = { onDelete(single) })
                 }
             }
             if (shown is RecordedShow) {
                 LazyColumn(
-                    Modifier.weight(1f).padding(horizontal = 12.dp).padding(top = 10.dp).muiGlowRoom().muiRememberFocus(),
+                    // Room for four episodes (the rest scroll), plus the highlighted one's description; everything above is the hero.
+                    Modifier.padding(horizontal = 12.dp).padding(top = 10.dp).muiEpisodeBlock().muiGlowRoom().muiRememberFocus(),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = muiGlowPadding(bottom = 8.dp),
@@ -447,6 +466,9 @@ internal fun MuiRecordedTab(
                     }
                     if (resumeMs != null && single.durationSec > 0) {
                         MuiProgress((resumeMs / 1000.0 / single.durationSec).toFloat().coerceIn(0f, 1f), Modifier.width(150.dp), height = 4.dp)
+                    } else if (!failed && !single.isRecording) {
+                        // Watched or NEW (minutes left already shows in the line beside it).
+                        MuiRecStateTag(states[single.id]?.first == true, null)
                     }
                 }
             }
@@ -455,7 +477,26 @@ internal fun MuiRecordedTab(
     }
 }
 
-/** One episode: a line, and when it's highlighted its description, where it came from and how big it is. */
+/** The height of the four episode rows (and the gaps between them) under a series' hero. */
+internal val MuiEpisodeBlock = 44.dp * 4 + 4.dp * 3 + 8.dp
+
+/** The extra room the list takes while one of its episodes is highlighted and open (its description and details). */
+private val MuiEpisodeOpenRoom = 100.dp
+
+/** A series' episode list: four rows high, growing by [MuiEpisodeOpenRoom] while an episode in it is highlighted. */
+@Composable
+internal fun Modifier.muiEpisodeBlock(): Modifier {
+    var expanded by remember { mutableStateOf(false) }
+    val target = if (expanded) MuiEpisodeBlock + MuiEpisodeOpenRoom else MuiEpisodeBlock
+    val h by androidx.compose.animation.core.animateDpAsState(target, label = "episodeBlock")
+    return this.onFocusChanged { expanded = it.hasFocus }.height(h)
+}
+
+/**
+ * One episode: one line of the same height on every row (its name and number, then when it aired, how long it is and
+ * how big in columns that line up, and Watched / minutes left / NEW at the right edge). The highlighted episode opens
+ * up underneath to show its description (slowly scrolling when it's long) and the channel it came from.
+ */
 @Composable
 private fun MuiEpisodeRow(
     rec: LiveTvRecording,
@@ -484,15 +525,16 @@ private fun MuiEpisodeRow(
         onClick = onPlay,
     ) { focused ->
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(if (focused) Mui.Raised else androidx.compose.ui.graphics.Color.Transparent)
-                .padding(horizontal = 14.dp, vertical = if (focused) 10.dp else 0.dp),
-            verticalArrangement = Arrangement.Center,
+                .padding(horizontal = 14.dp).padding(bottom = if (focused) 10.dp else 0.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().height(44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 val label = if (single) null else episodeLabel(context, rec)
-                // The name and its episode number take the room there is; Watched / min left / NEW always sit at the
-                // right edge of the row, in the same place on every row whatever the name's length.
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MuiText(
                         name ?: label ?: rec.title, size = 16, strong = true,
@@ -501,29 +543,45 @@ private fun MuiEpisodeRow(
                     )
                     if (name != null && label != null) MuiText(label, size = 13, color = Mui.Dim)
                 }
-                when {
-                    failed -> {}
-                    watched -> MuiText(stringResource(R.string.iptv_rec_watched_label), size = 12, color = Mui.Dim)
-                    minutesLeft != null -> MuiText(stringResource(R.string.iptv_rec_minutes_left, minutesLeft), size = 12, color = Mui.Text)
-                    else -> Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Mui.accent).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        MuiText(stringResource(R.string.iptv_rec_new_badge), size = 11, color = Mui.onAccent, strong = true)
+                if (failed) {
+                    MuiText(rec.problem ?: stringResource(R.string.iptv_rec_couldnt_record), size = 12, color = Mui.Live, modifier = Modifier.widthIn(max = 260.dp))
+                } else {
+                    Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { MuiText(shortDayLabel(context, airedOf(rec)), size = 12, color = Mui.Dim) }
+                    Box(Modifier.width(60.dp), contentAlignment = Alignment.CenterEnd) {
+                        if (rec.durationSec > 0) MuiText(durationLabel(context, rec.durationSec), size = 12, color = Mui.Dim)
+                    }
+                    Box(Modifier.width(68.dp), contentAlignment = Alignment.CenterEnd) {
+                        if (rec.sizeBytes > 0) MuiText(sizeLabel(rec.sizeBytes), size = 12, color = Mui.Dim)
+                    }
+                    Box(Modifier.width(92.dp), contentAlignment = Alignment.CenterEnd) {
+                        MuiRecStateTag(watched, minutesLeft)
                     }
                 }
             }
             if (focused) {
-                if (!failed && about != null) MuiText(about, size = 13, color = Mui.Text.copy(alpha = 0.75f), maxLines = Int.MAX_VALUE, modifier = Modifier.padding(top = 4.dp))
-                MuiText(
-                    if (failed) rec.problem ?: stringResource(R.string.iptv_rec_couldnt_record)
-                    else listOfNotNull(
-                        dateLabel(context, airedOf(rec)),
-                        rec.channelName,
-                        durationLabel(context, rec.durationSec).takeIf { rec.durationSec > 0 },
-                        sizeLabel(rec.sizeBytes).takeIf { rec.sizeBytes > 0 },
-                    ).joinToString(" · "),
-                    size = 12, color = if (failed) Mui.Live else Mui.Dim, modifier = Modifier.padding(top = 4.dp),
-                )
+                if (!failed && about != null) {
+                    com.nuvio.tv.livetv.ui.ScrollingDescription(about, color = Mui.Text.copy(alpha = 0.75f), size = 13.sp, maxLines = 3)
+                }
+                if (!failed && rec.channelName.isNotBlank()) {
+                    MuiText(
+                        listOf(rec.channelName, dateLabel(context, airedOf(rec))).joinToString(" · "),
+                        size = 12, color = Mui.Dim, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 CommercialStatusLine(rec)
             }
+        }
+    }
+}
+
+/** Where you are in a recording: Watched, N min left, or a NEW tag when it hasn't been started. */
+@Composable
+private fun MuiRecStateTag(watched: Boolean, minutesLeft: Int?) {
+    when {
+        watched -> MuiText(stringResource(R.string.iptv_rec_watched_label), size = 12, color = Mui.Dim)
+        minutesLeft != null -> MuiText(stringResource(R.string.iptv_rec_minutes_left, minutesLeft), size = 12, color = Mui.Text)
+        else -> Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Mui.accent).padding(horizontal = 6.dp, vertical = 2.dp)) {
+            MuiText(stringResource(R.string.iptv_rec_new_badge), size = 11, color = Mui.onAccent, strong = true)
         }
     }
 }
@@ -550,6 +608,12 @@ internal fun MuiTitleRow(
     /** A small tag after them: Recording now (red) or Next: … */
     tag: String? = null,
     tagLive: Boolean = false,
+    /** Watched to the end: a tick on the poster (as in the classic look). */
+    watched: Boolean = false,
+    /** How far through it you are (0–1): a thin line along the bottom of the poster. */
+    progress: Float? = null,
+    /** Shown before [tag]: e.g. a single recording's NEW / Watched / minutes left. */
+    state: (@Composable () -> Unit)? = null,
 ) {
     MuiFocusBox(
         modifier = modifier.fillMaxWidth().onPreviewKeyEvent { e ->
@@ -572,14 +636,26 @@ internal fun MuiTitleRow(
             Box(Modifier.width(78.dp).height(112.dp).clip(RoundedCornerShape(8.dp)).background(Mui.LogoBg), contentAlignment = Alignment.Center) {
                 if (poster != null) AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else MuiLogo(logo, height = 32.dp, name = logoName)
+                if (progress != null && !watched) {
+                    MuiProgress(progress.coerceIn(0f, 1f), Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), height = 3.dp)
+                }
+                if (watched) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(5.dp).clip(RoundedCornerShape(50))
+                            .background(Mui.accent).padding(horizontal = 6.dp, vertical = 1.dp),
+                    ) { MuiText("✓", size = 11, color = Mui.onAccent, strong = true) }
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 MuiText(title, size = 16, strong = true, maxLines = 2)
                 // The poster stands alone: no channel logo beside the line (it only shows when there is no poster).
                 MuiText(sub, size = 13, color = Mui.Text.copy(alpha = 0.9f), maxLines = 2)
                 extra.forEach { MuiText(it, size = 12, color = Mui.Dim) }
-                if (tag != null) Box(Modifier.clip(RoundedCornerShape(4.dp)).background(if (tagLive) Mui.Live else Mui.accent).padding(horizontal = 6.dp, vertical = 1.dp)) {
-                    MuiText(tag, size = 10, color = if (tagLive) Mui.Text else Mui.onAccent, strong = true)
+                if (state != null || tag != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    state?.invoke()
+                    if (tag != null) Box(Modifier.clip(RoundedCornerShape(4.dp)).background(if (tagLive) Mui.Live else Mui.accent).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                        MuiText(tag, size = 10, color = if (tagLive) Mui.Text else Mui.onAccent, strong = true)
+                    }
                 }
             }
         }
@@ -614,6 +690,8 @@ internal fun MuiSeriesTab(
     titlePosters: Map<String, String>,
     titleArt: Map<String, RecordingArt>,
     schedules: List<RecordingSchedule>,
+    /** A channel's logo as the guide shows it (the saved copy's own logo is only the fallback). */
+    logoOf: (ChannelSnapshot) -> String?,
     use24h: Boolean,
     firstRequester: FocusRequester,
     /** What the rule records ("All episodes · Keep all"), as the classic cards say it. */
@@ -656,7 +734,7 @@ internal fun MuiSeriesTab(
                     requester = req,
                     selected = e.id == shown.id,
                     poster = if (keyword) null else titlePosters[posterKey(e.title)],
-                    logo = e.channel.logo,
+                    logo = logoOf(e.channel),
                     logoName = e.channel.name,
                     title = e.title,
                     sub = lineOf(e),
@@ -698,8 +776,11 @@ internal fun MuiSeriesTab(
                     stringResource(R.string.iptv_rec_episodes_count, recorded).takeIf { recorded > 0 },
                 ),
                 description = art?.about,
-                height = 200.dp,
+                height = 170.dp,
                 descriptionLines = 2,
+                // Everything above the next two recordings is the hero.
+                fill = true,
+                modifier = Modifier.weight(1f),
             )
             Row(
                 Modifier.padding(horizontal = 26.dp).padding(top = 12.dp),
@@ -707,15 +788,16 @@ internal fun MuiSeriesTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // The first button takes the highlight from the list; with nothing recorded yet that's Series options.
-                if (recorded > 0) MuiPill(
-                    stringResource(R.string.mui_rec_recorded_episodes, recorded), selected = false, requester = buttonReq, height = 40.dp,
+                if (recorded > 0) MuiActionRound(
+                    androidx.compose.material.icons.Icons.Filled.VideoLibrary, stringResource(R.string.mui_rec_recorded_episodes, recorded), requester = buttonReq,
                     onClick = { onRecorded(shown.title) },
                 )
-                MuiPill(
-                    stringResource(R.string.mui_rec_series_options), selected = false, height = 40.dp,
+                MuiActionRound(
+                    androidx.compose.material.icons.Icons.Filled.Tune, stringResource(R.string.mui_rec_series_options),
                     requester = if (recorded > 0) null else buttonReq, onClick = { onOptions(shown) },
                 )
-                MuiPill(
+                MuiActionRound(
+                    androidx.compose.material.icons.Icons.Filled.Stop,
                     stringResource(
                         when {
                             rule == null -> R.string.iptv_rec_stop_repeating
@@ -723,7 +805,7 @@ internal fun MuiSeriesTab(
                             else -> R.string.iptv_rec_stop_series
                         }
                     ),
-                    selected = false, height = 40.dp, onClick = { onStop(shown) },
+                    onClick = { onStop(shown) },
                 )
             }
             // ---- The rule's settings, as tiles (OK on one: the options where it's changed).
@@ -743,7 +825,7 @@ internal fun MuiSeriesTab(
                 ) { onBackups(rule) }
             }
             // ---- What it will record next.
-            val upcoming = remember(schedules, shown.id) { schedules.filter { it.seriesId == shown.id }.sortedBy { it.startMs }.take(4) }
+            val upcoming = remember(schedules, shown.id) { schedules.filter { it.seriesId == shown.id }.sortedBy { it.startMs }.take(2) }
             MuiText(
                 stringResource(R.string.mui_rec_coming_up).uppercase(Locale.getDefault()), size = 12, strong = true, color = Mui.Dim,
                 modifier = Modifier.padding(start = 26.dp, top = 16.dp, bottom = 4.dp),
@@ -753,7 +835,8 @@ internal fun MuiSeriesTab(
                 modifier = Modifier.padding(horizontal = 26.dp),
             )
             else LazyColumn(
-                Modifier.weight(1f).padding(horizontal = 12.dp).muiGlowRoom(),
+                // Room for the next two recordings (40 dp rows).
+                Modifier.padding(horizontal = 12.dp).height(40.dp * 2 + 2.dp + 8.dp).muiGlowRoom(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = muiGlowPadding(bottom = 8.dp),
             ) {
@@ -772,7 +855,7 @@ internal fun MuiSeriesTab(
                             if (s.isNew == true) Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Mui.accent).padding(horizontal = 6.dp, vertical = 2.dp)) {
                                 MuiText(stringResource(R.string.iptv_rec_new_badge), size = 11, color = Mui.onAccent, strong = true)
                             }
-                            MuiLogo(s.channel.logo, height = 22.dp, name = s.channel.name)
+                            MuiLogo(logoOf(s.channel), height = 22.dp, name = s.channel.name)
                         }
                     }
                 }

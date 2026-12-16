@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -325,6 +327,37 @@ internal fun Modifier.muiTopBarInset(enabled: Boolean, fallbackTop: Dp, rowHeigh
         }
 }
 
+/** Whether the floating navigation pill is shown (set by the nav host), so every new-look page frames its top bar the same. */
+internal object MuiChrome {
+    var reserveNavPill by mutableStateOf(false)
+}
+
+/**
+ * The frame every new-look full page uses, so the top bars of Live TV, Sports, On Demand, Downloads, Recordings and
+ * Calendar sit in exactly the same place (no shift when switching pages): the bar level with the navigation pill (or
+ * 27 from the top), the same margin on both sides. Apply on the page's full-size container, before other padding.
+ */
+@Composable
+internal fun Modifier.muiPageFrame(): Modifier =
+    this.muiTopBarInset(MuiChrome.reserveNavPill, 27.dp, MuiTopBarRowHeight).padding(start = MuiMargin, end = MuiMargin)
+
+/** The top bar row inside [muiPageFrame]: a fixed height, starting after the navigation pill when it is shown. */
+@Composable
+internal fun Modifier.muiTopBarRow(): Modifier =
+    this.fillMaxWidth().height(MuiTopBarRowHeight).muiNavPillInset(MuiChrome.reserveNavPill, MuiMargin)
+
+/** The top bar row's height (the buttons inside are [MuiTopBarHeight]). */
+internal val MuiTopBarRowHeight = 50.dp
+/** Space between the round buttons on the right of a top bar, and before the clock. */
+internal val MuiTopBarGap = 10.dp
+internal val MuiTopBarClockGap = 18.dp
+
+/** The top-bar clock, the same on every page. */
+@Composable
+internal fun MuiBarClock(text: String, modifier: Modifier = Modifier) {
+    MuiText(text, size = 15, weight = FontWeight.SemiBold, color = Mui.Dim, modifier = modifier)
+}
+
 /**
  * A menu or dialog owns the remote while it is open: Left and Right that nothing inside used would
  * otherwise reach the app's navigation menu and open it (leaving the menu behind it unusable).
@@ -350,22 +383,37 @@ internal fun Modifier.muiSideKeysInside(): Modifier {
 /** The last item that had the highlight (any MuiFocusBox). */
 internal object MuiFocusMemory {
     var last: FocusRequester? = null
+    /**
+     * Set for a moment when a panel closes: the item it gives the highlight back to. A panel that opens in the
+     * same moment (one menu replacing another, e.g. the channel menu opening Assign EPG) takes it over, so the
+     * highlight stays in the new panel and goes back to the original opener only when that one closes.
+     */
+    var handoff: FocusRequester? = null
 }
 
 /**
  * Put inside a side panel or menu: remembers the item that opened it, and gives the highlight back to that
  * item when the panel closes (so Back lands on the ⚙ or the row you opened it from, not somewhere else).
+ * A panel that replaces this one straight away keeps the highlight instead (see [MuiFocusMemory.handoff]).
  */
 @Composable
 internal fun MuiReturnFocusOnClose() {
-    val opener = remember { MuiFocusMemory.last }
+    val opener = remember { arrayOf(MuiFocusMemory.last) }
     androidx.compose.runtime.DisposableEffect(Unit) {
+        // Opened in place of a panel that just closed: its opener becomes ours, and it won't take the highlight back.
+        MuiFocusMemory.handoff?.let { opener[0] = it; MuiFocusMemory.handoff = null }
         onDispose {
-            val r = opener ?: return@onDispose
+            val r = opener[0] ?: return@onDispose
+            MuiFocusMemory.handoff = r
             val h = android.os.Handler(android.os.Looper.getMainLooper())
-            // Twice: the screen underneath may still be laying out the first time.
-            h.post { runCatching { r.requestFocus() } }
-            h.postDelayed({ if (MuiFocusMemory.last !== r) runCatching { r.requestFocus() } }, 90L)
+            h.post {
+                // Another panel took it over: the highlight stays there.
+                if (MuiFocusMemory.handoff !== r) return@post
+                MuiFocusMemory.handoff = null
+                runCatching { r.requestFocus() }
+                // Twice: the screen underneath may still be laying out the first time.
+                h.postDelayed({ if (MuiFocusMemory.last !== r) runCatching { r.requestFocus() } }, 90L)
+            }
         }
     }
 }
@@ -477,18 +525,25 @@ internal fun MuiText(
     align: androidx.compose.ui.text.style.TextAlign? = null,
     /** Real bold. Off for everything except the selected pill, section headings and match titles. [weight] is kept for callers and does not change the look. */
     strong: Boolean = false,
+    /** A single line too long for its room slides along once, as the classic guide does. Only for the focused item. */
+    marquee: Boolean = false,
 ) {
-    Text(
-        text = text,
-        modifier = modifier,
-        color = color,
-        fontSize = size.sp,
-        fontFamily = if (strong) com.nuvio.tv.ui.theme.MuiStrongFamily else null,
-        fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
-        maxLines = maxLines,
-        textAlign = align,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val slide = marquee && maxLines == 1
+    // A different text starts a fresh pass even if it measures to the same width.
+    androidx.compose.runtime.key(if (slide) text else null) {
+        Text(
+            text = text,
+            modifier = if (slide) modifier.basicMarquee(iterations = 1, initialDelayMillis = 1_200) else modifier,
+            color = color,
+            fontSize = size.sp,
+            fontFamily = if (strong) com.nuvio.tv.ui.theme.MuiStrongFamily else null,
+            fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
+            maxLines = maxLines,
+            textAlign = align,
+            softWrap = !slide,
+            overflow = if (slide) TextOverflow.Clip else TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
@@ -750,7 +805,7 @@ internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wi
     var failed by remember(url) { mutableStateOf(false) }
     val ok = !url.isNullOrBlank() && !failed && !com.nuvio.tv.livetv.ui.DeadLogos.isDead(url)
     Box(
-        modifier.size(height).clip(RoundedCornerShape(height * 0.2f)).background(Mui.LogoBg),
+        modifier.size(height), // no box behind it: logos of every colour read straight on the dark panel
         contentAlignment = Alignment.Center,
     ) {
         if (ok) {
@@ -938,6 +993,31 @@ internal fun MuiScrollSpec(content: @Composable () -> Unit) {
 }
 
 /**
+ * Rows of cards that scroll like the rows on Nuvio's Home: the highlighted card stays in the first
+ * place, [start] from the row's left edge (the row's own start padding), and the row slides under it.
+ * Near the end of a row, where the last cards can't reach the first place, the row simply stops.
+ */
+@Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+@Composable
+internal fun MuiRowScroll(start: Dp = 28.dp, content: @Composable () -> Unit) {
+    val startPx = with(LocalDensity.current) { start.toPx() }
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val spec = remember(startPx, rtl) {
+        object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float>
+                get() = muiScrollSpec()
+
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val d = if (rtl) (offset + size) - (containerSize - startPx) else offset - startPx
+                // Ignore sub-pixel differences so a card already in place never starts a glide.
+                return if (kotlin.math.abs(d) < 1f) 0f else d
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/**
  * The glide used whenever the cursor moves a list. A short LINEAR tween: when a key is held, every
  * repeat starts a new glide, and ease-in/ease-out curves (or the default spring) stop and start again
  * at every row, which is what made scrolling stutter. Linear glides join up into one steady motion.
@@ -1005,22 +1085,84 @@ internal fun Modifier.muiEdgeFade(start: androidx.compose.ui.unit.Dp, end: andro
             }
         }
 
-/** A round top-bar button (Sports board): an icon, and its name beside it while it is highlighted. Used on every new-look top bar. */
+/**
+ * A round top-bar button (Sports board): an icon, and its name beside it while it is highlighted. Used on every new-look top bar.
+ * [showName]: always show the name (top-bar tabs: the picked tab keeps its name, the others stay round).
+ * [badge]: a small count on the round icon while the name is hidden (Recordings' Scheduled / Series).
+ */
 @Composable
-internal fun MuiTopRound(vector: ImageVector, label: String, selected: Boolean = false, modifier: Modifier = Modifier, requester: FocusRequester? = null, onClick: () -> Unit) {
-    MuiFocusBox(modifier, shape = RoundedCornerShape(50), scale = 1f, requester = requester, onClick = onClick, ringGap = if (selected) 2.dp else 0.dp) { focused ->
+internal fun MuiTopRound(
+    vector: ImageVector,
+    label: String,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    showName: Boolean = false,
+    badge: String? = null,
+    onFocusChange: (Boolean) -> Unit = {},
+    onLong: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    MuiFocusBox(
+        modifier, shape = RoundedCornerShape(50), scale = 1f, requester = requester, onFocusChange = onFocusChange,
+        onLong = onLong, onClick = onClick, ringGap = if (selected) 2.dp else 0.dp,
+    ) { focused ->
         val fg = if (selected) Mui.onAccent else Mui.Text
-        Row(
-            Modifier.height(MuiTopBarHeight).widthIn(min = MuiTopBarHeight).clip(RoundedCornerShape(50)).background(if (selected) Mui.accent else Mui.Card)
-                .padding(horizontal = if (focused) 14.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(vector, label.takeUnless { focused }, tint = fg, modifier = Modifier.size(20.dp))
-            if (focused) { Spacer(Modifier.width(8.dp)); MuiText(label, size = 16, color = fg) }
+        val named = focused || showName
+        Box {
+            Row(
+                Modifier.height(MuiTopBarHeight).widthIn(min = MuiTopBarHeight).clip(RoundedCornerShape(50)).background(if (selected) Mui.accent else Mui.Card)
+                    .padding(horizontal = if (named) 14.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(vector, label.takeUnless { named }, tint = fg, modifier = Modifier.size(20.dp))
+                if (named) { Spacer(Modifier.width(8.dp)); MuiText(label, size = 16, color = fg) }
+            }
+            if (!named && badge != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).heightIn(min = 16.dp).widthIn(min = 16.dp).clip(RoundedCornerShape(50))
+                        .background(Mui.accent).padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) { MuiText(badge, size = 10, color = Mui.onAccent, strong = true) }
+            }
         }
     }
 }
 
+
+/**
+ * A round action button like overlay mode's (Watch, Record, From the start…): just its icon until the remote lands on
+ * it, then it widens to show its name too. [tint]: the icon's colour (Record's red); null follows the text colour.
+ */
+@Composable
+internal fun MuiActionRound(
+    vector: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    tint: Color? = null,
+    size: Dp = 40.dp,
+    /** On (Recording set, Following…): filled with the theme colour, like a selected pill. */
+    selected: Boolean = false,
+    onLong: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    MuiFocusBox(
+        modifier, shape = RoundedCornerShape(50), scale = 1f, requester = requester, onLong = onLong, onClick = onClick,
+        ringGap = if (selected) 2.dp else 0.dp,
+    ) { focused ->
+        val fg = if (selected) Mui.onAccent else Mui.Text
+        Row(
+            Modifier.height(size).widthIn(min = size).clip(RoundedCornerShape(50))
+                .background(if (selected) Mui.accent else if (focused) Mui.Raised else Mui.Card)
+                .padding(horizontal = if (focused) 16.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(vector, label.takeUnless { focused }, tint = if (selected) fg else tint ?: fg, modifier = Modifier.size(18.dp))
+            if (focused) { Spacer(Modifier.width(8.dp)); MuiText(label, size = 15, strong = true, color = fg) }
+        }
+    }
+}
 
 /** How much room a list leaves around its items for the focus outline and glow drawn outside them. */
 internal val MuiGlowRoom = 12.dp

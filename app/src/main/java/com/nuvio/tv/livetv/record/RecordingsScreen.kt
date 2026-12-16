@@ -84,6 +84,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
+import com.nuvio.tv.livetv.mui.muiPageFrame
 
 /**
  * A recording's artwork: the show's backdrop, and its title logo to put over it; plus the
@@ -132,6 +133,7 @@ class RecordingsViewModel @Inject constructor(
     private val tmdbMetadataService: com.nuvio.tv.core.tmdb.TmdbMetadataService,
     private val liveRepository: com.nuvio.tv.livetv.data.LiveTvRepository,
     private val livePrefs: com.nuvio.tv.livetv.data.LiveTvPreferences,
+    private val channelStore: com.nuvio.tv.livetv.data.LiveTvChannelStore,
     private val matchFixes: com.nuvio.tv.livetv.data.TitleMatchFixes,
     private val tmdbApi: com.nuvio.tv.data.remote.api.TmdbApi
 ) : ViewModel() {
@@ -195,6 +197,9 @@ class RecordingsViewModel @Inject constructor(
             val byKey = all.associateBy { it.key }
             (user.favorites + user.recent).distinct().mapNotNull { byKey[it] }.take(80)
         }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The channels as the guide shows them (the playlist's or the guide's logo, as chosen), for the logos here. */
+    val displayChannels: kotlinx.coroutines.flow.StateFlow<List<com.nuvio.tv.livetv.model.LiveChannel>> = channelStore.displayChannels
 
     /** Playlist id -> its name, to say which playlist a recording is from (and which it uses). */
     val playlistNames: kotlinx.coroutines.flow.StateFlow<Map<String, String>> = livePrefs.playlists
@@ -686,6 +691,8 @@ fun RecordingsScreen(
     var pickingChannel by remember { mutableStateOf(false) }
     var manualFor by remember { mutableStateOf<com.nuvio.tv.livetv.model.LiveChannel?>(null) }
     val pickerChannels by viewModel.pickerChannels.collectAsStateWithLifecycle()
+    val displayChannels by viewModel.displayChannels.collectAsStateWithLifecycle()
+    val logoByKey = remember(displayChannels) { displayChannels.associate { it.key to it.logo } }
     val use24h by viewModel.use24h.collectAsStateWithLifecycle()
     val newButton = remember { FocusRequester() }
     val first = remember { FocusRequester() }
@@ -798,7 +805,7 @@ fun RecordingsScreen(
                         true
                     }
                 }
-                .padding(start = if (modern) 40.dp else 56.dp, end = if (modern) 40.dp else 48.dp, top = if (modern) 26.dp else 32.dp)
+                .then(if (modern) Modifier.muiPageFrame() else Modifier.padding(start = 56.dp, end = 48.dp, top = 32.dp))
         ) {
             if (modern) com.nuvio.tv.livetv.record.MuiRecordingsHeader(
                 tab = tab,
@@ -1005,6 +1012,7 @@ fun RecordingsScreen(
                             titlePosters = titlePosters,
                             titleArt = titleArt,
                             schedules = schedules,
+                            logoOf = { c -> if (logoByKey.containsKey(c.key)) logoByKey[c.key] else c.logo },
                             use24h = use24h,
                             firstRequester = first,
                             lineOf = { e ->

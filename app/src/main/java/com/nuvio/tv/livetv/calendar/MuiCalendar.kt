@@ -26,6 +26,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewWeek
+import androidx.compose.material.icons.filled.CalendarViewMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -66,6 +69,11 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import com.nuvio.tv.livetv.mui.MuiTopBarClockGap
+import com.nuvio.tv.livetv.mui.MuiBarClock
+import com.nuvio.tv.livetv.mui.muiPageFrame
+import com.nuvio.tv.livetv.mui.MuiTopBarGap
+import com.nuvio.tv.livetv.mui.muiTopBarRow
 
 /*
  * The Calendar in the Modern look (the approved Calendar boards: Agenda, Week and Month). This file only
@@ -75,7 +83,7 @@ import java.time.temporal.ChronoUnit
  */
 
 /** One filter button next to the title (Shows, Movies, On my TV, Games, or Airing today's own). */
-internal class MuiCalFilter(val label: String, val selected: Boolean, val onClick: () -> Unit)
+internal class MuiCalFilter(val label: String, val selected: Boolean, val icon: androidx.compose.ui.graphics.vector.ImageVector? = null, val onClick: () -> Unit)
 
 /** One tab under the title. */
 internal class MuiCalTabItem(val label: String, val selected: Boolean, val requester: FocusRequester?, val onClick: () -> Unit)
@@ -96,7 +104,7 @@ internal class MuiCalRow(
 
 internal class MuiCalSection(val label: String?, val rows: List<MuiCalRow>, val day: LocalDate? = null)
 
-/** The title, the Agenda / Week / Month buttons, Calendar settings, the filters and the clock; the tabs; then [body]. */
+/** The Agenda / Week / Month buttons, Calendar settings, the filters and the clock; the tabs; then [body]. */
 @Composable
 internal fun MuiCalendarChrome(
     viewsShown: Boolean,
@@ -110,27 +118,32 @@ internal fun MuiCalendarChrome(
     viewFocus: FocusRequester,
     body: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().muiScreenBackground().padding(start = 40.dp, end = 40.dp, top = 26.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MuiText(stringResource(R.string.calendar_title), size = 24, strong = true, modifier = Modifier.padding(end = 10.dp))
+    Column(Modifier.fillMaxSize().muiScreenBackground().muiPageFrame()) {
+        Row(Modifier.muiTopBarRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MuiTopBarGap)) {
             if (viewsShown) {
+                // The view you're on shows its name; the others are round icons until highlighted.
                 listOf(
-                    "LIST" to stringResource(R.string.calendar_view_agenda),
-                    "WEEK" to stringResource(R.string.iptv_calendar_view_week),
-                    "MONTH" to stringResource(R.string.calendar_view_month),
-                ).forEach { (v, text) ->
-                    MuiPill(
-                        text = text, selected = view == v, height = MuiTopBarHeight,
+                    Triple("LIST", stringResource(R.string.calendar_view_agenda), Icons.Filled.ViewAgenda),
+                    Triple("WEEK", stringResource(R.string.iptv_calendar_view_week), Icons.Filled.ViewWeek),
+                    Triple("MONTH", stringResource(R.string.calendar_view_month), Icons.Filled.CalendarViewMonth),
+                ).forEach { (v, text, icon) ->
+                    MuiTopRound(
+                        icon, text, selected = view == v, showName = view == v,
                         requester = if (view == v) viewFocus else null,
                         onClick = { onView(v) },
                     )
                 }
             }
-            filters.forEach { f -> MuiPill(f.label, selected = f.selected, height = MuiTopBarHeight, onClick = f.onClick) }
+            // A filter that is on keeps its name; filters that are off are round icons.
+            filters.forEach { f ->
+                val icon = f.icon
+                if (icon != null) MuiTopRound(icon, f.label, selected = f.selected, showName = f.selected, onClick = f.onClick)
+                else MuiPill(f.label, selected = f.selected, height = MuiTopBarHeight, onClick = f.onClick)
+            }
             Spacer(Modifier.weight(1f))
             // A plain round ⚙ beside the clock, like the other round buttons; its name shows while highlighted.
             MuiTopRound(Icons.Default.Settings, stringResource(R.string.mui_cal_settings), onClick = onSettings)
-            MuiText(clock, size = 15, color = Mui.Text.copy(alpha = 0.85f), modifier = Modifier.padding(start = 8.dp))
+            MuiBarClock(clock, Modifier.padding(start = MuiTopBarClockGap - MuiTopBarGap))
         }
         Spacer(Modifier.height(10.dp))
         // The tabs are one full-width group: Up from the list always comes here (never past it to a filter above), and

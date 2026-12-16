@@ -49,6 +49,8 @@ another TV's remote. A deliberate file or Drive backup includes the layout for a
 | **◀** at the left edge of a long list | Back up to the top first · again opens the menu |
 | **Back** | Back to "now" → the group list → the side menu · from a search, back to your group |
 | **Manage visibility** (channels or groups) | **OK** shows or hides · **◀** hide all and **▶** show all (each asks first; **Cancel** is highlighted) · **Back** saves and keeps the highlight where you were |
+| **Manage visibility / Pick favorites** (Modern side lists) | **OK** ticks or unticks · **◀** none · **▶** all · **Back** saves (Save at the top saves too) |
+| Guide or channel list left alone 2 min while something plays | Goes back to full screen on it |
 
 In a show's info (hold OK), **▲ / ▼** read the whole description and **Back** returns to the menu.
 
@@ -76,6 +78,7 @@ Live TV opens on the **Guide** (Settings › Live TV › Opening Live TV › **O
 | **Browse by channel name** on (Settings › Live TV) | **▲ / ▼** move between channel names · **▶** goes to the show on now · **◀** (tap) or **Back** from the shows goes back to the name · **OK** on a name plays the channel · Hold **OK** on a name: channel options |
 | **◀** on the first show of a row, or **Back** on a show that's on now | The group list slides in on the left and pushes the guide over, with the highlight on the group you are in |
 | **▲ / ▼** in the group list | One group at a time; the guide shows each group as you pass it. **▲** from the first group reaches **Search** (above the groups, level with the times) |
+| **OK** on **Search** | Type a channel name or number: the guide shows only the channels that match, then the channels showing a show by that name now or in the next day (**Back** returns to your group) |
 | **OK** on a group | Shows that group from its first channel and puts the list away (a locked group asks for the PIN first) |
 | **▶** in the group list | Puts the list away: back on the show you were on, or on the first channel if you moved to another group |
 | **◀** in the group list | From a group further down: up to **Search**. On **Search**: Nuvio's menu |
@@ -88,7 +91,7 @@ Live TV opens on the **Guide** (Settings › Live TV › Opening Live TV › **O
 | **OK** | On now: plays it (in the preview first, then full screen; straight to full screen when **Show preview** is off or **open full screen on select** is on). A past show with ↺: plays it from the archive. Anything else: its menu |
 | Hold **OK** | The show's menu: watch from the start, Programme info (the full description), Fix match, Record / Cancel recording, Remind me / Cancel reminder, channel options. Closing it puts the highlight back on the show |
 | **▲** on the first channel / **▼** on the last | A tap goes round to the other end of the list (once the button is let go); holding stops at the end |
-| Hold **▲** on the first channel | Up to the tabs, the round Search and ⚙ buttons (onto the tab you are on); the same on the Channels tab |
+| Hold **▲** on the first channel | Up to the tabs and the ⚙ button (onto the tab you are on); the same on the Channels tab |
 | **Hold Back** or **Play/Pause** (guide and Channels tab) | Back to full screen on what's playing |
 | **Stop** | Stops the preview |
 | **0–9** | Type a channel number; a moment after the last digit the highlight goes to that channel (its group shows if it is in another) |
@@ -113,7 +116,7 @@ With more than one playlist (and Group by playlist on), the group lists of both 
 
 With **Show preview** off, **OK** on a channel opens it full screen, and leaving full screen stops it (nothing plays behind the list).
 
-The **Channels** tab works the same way at the ends of the channel list. The round **Search** button next to ⚙ (and **Search** in the ⚙ menu) opens the full search, as a search from the guide.
+The **Channels** tab works the same way at the ends of the channel list. **Search** at the top of the group lists filters the guide to the channels whose name or number matches, plus channels showing a show by that name now or in the next day. **Search** in the ⚙ menu opens the full search, as a search from the guide.
 
 **Everywhere in the new look:** coming back into a list, row or grid lands on the item you were last on (the first time: the playing channel, the tab you are on or the option picked). Coming into a row of tabs from above or below lands on the tab you are on; only **◀ / ▶** inside the row switch tabs. While a side panel or menu is open it keeps every button to itself: **◀** never opens the main menu, and **Back** closes it and puts the highlight back on the button that opened it.
 
@@ -170,12 +173,12 @@ The same as overlay mode, with the channels and the show's details as cards over
 | Button | Action |
 |---|---|
 | **▶** on a channel | Moves to the details card's buttons: **Watch now**, **Record** (the record menu), **From the start** (when the channel can), **Backups** (the channel's other copies), **Find in Nuvio** |
-| **◀ / ▶** on the buttons | Between the buttons · **◀** on the first goes back to the channels |
+| **◀ / ▶** on the buttons | Between the buttons · **◀** on the first goes back to the channels. The buttons always stay on one line: when they don't all fit, only the highlighted one shows its name and the others show just their icon |
 | **OK** on a button | Runs it · **Hold OK**: the record menu, as on a channel |
 | **▼** on the buttons | The channel's full schedule (**▶** there for the date picker; **◀** or **Back** goes back to the buttons) |
 | **▲** or **Back** on the buttons | Back to the channels |
 
-With the **Modern Interface**, the Backups list (**▶** twice in full screen) is a card on the right edge: **▲ / ▼** move through the copies (**▲** from the first copy reaches the **Edit order** pill, which opens Channel Order; **OK** on it opens it, **Back** returns to the list), **OK** switches to the highlighted copy, hold **OK** for its options, **◀** or **Back** closes it.
+With the **Modern Interface**, the Backups list (**▶** twice in full screen, or the play bar's **Backups** button) is a card above the play bar on the right: **▲ / ▼** move through the copies (**▲** from the first copy reaches the **Edit order** pill, which opens Channel Order; **OK** on it opens it, **Back** returns to the list), **OK** switches to the highlighted copy, hold **OK** for its options, **◀** or **Back** closes it.
 
 ### On Demand
 | Button | Action |
@@ -262,6 +265,8 @@ Added from **Reorder Home Catalogs → Add a row → Saved**.
 | **◀** in a My Sports row | Back into the games already played (the row opens on the game on now or next) |
 | **OK** on a team in **Tables** | Its card, as in the classic Tables (its games open their game page) |
 | **Hold OK** on a game card | Plays it (its best channel) in the video window: on All Events, a sport's or a league's page the window is at the top of the panel on the right; on My Sports at the top of the page, with **Full screen**, **Game page** and **Stop** (with the video window off in Sports settings: full screen) |
+| **Play/Pause** (Sports) | Pauses or resumes what plays in the video window |
+| **OK** on a game card | Its game page · with **Game Autoplay** on (Settings › Sports › Watching), a live game plays full screen on the channel it picks instead (no channel it can pick: the game page) |
 | **OK** on a channel on a game's page | Plays it in the window beside the score; **OK** again on the same channel: full screen |
 | **◀** on the day row | Back into the past 7 days (the row opens on Today, and the day you are on stays in the middle) |
 | **Back** in full screen (a game, league channel, highlight or replay started from Sports) | Back to Sports, where you started it (Stop also stops it) |

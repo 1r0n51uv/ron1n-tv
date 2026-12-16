@@ -101,6 +101,8 @@ data class LiveTvUiState(
     val ungroupedChannels: List<LiveChannel> = channels,
     val hasSources: Boolean = true,
     val searchQuery: String = "",
+    /** The guide search is still looking through the stored guide for matching shows (no "no matches" yet). */
+    val searchingShows: Boolean = false,
     /** Non-special groups in the order shown, used when the user moves a group. */
     val orderableGroupIds: List<String> = emptyList(),
     val customGroups: List<ChannelGroup> = emptyList(),
@@ -208,6 +210,10 @@ class LiveTvViewModel @Inject constructor(
     val now: StateFlow<Long> = _now
 
     private val searchQuery = MutableStateFlow("")
+    /** Channels with a show matching the guide search (on now or in the next day), found in the stored guide. */
+    private val searchShowKeys = MutableStateFlow<Set<String>>(emptySet())
+    private var searchShowsJob: kotlinx.coroutines.Job? = null
+    private val searchShowsPending = MutableStateFlow(false)
 
     /**
      * Guide Time Offset: each channel's listings as last moved, by the original list. Declared
@@ -369,10 +375,11 @@ class LiveTvViewModel @Inject constructor(
     private val builtUiState = combine(
         guideLists,
         session.currentGroupId,
-        searchQuery,
+        combine(searchQuery, searchShowKeys, searchShowsPending) { q, keys, pending -> Triple(q, keys, pending) },
         hasSources,
-    ) { lists, groupIdRaw, query, hasSrc ->
-        lists.select(groupIdRaw, query, hasSrc, exactGroup = false)
+    ) { lists, groupIdRaw, search, hasSrc ->
+        val built = lists.select(groupIdRaw, search.first, hasSrc, exactGroup = false, showKeys = search.second)
+        if (search.third) built.copy(searchingShows = true) else built
     }.flowOn(Dispatchers.Default)
 
     /**
@@ -589,12 +596,30 @@ class LiveTvViewModel @Inject constructor(
     fun setSearchQuery(q: String) {
         val previous = session.currentGroupId.value
         if (previous != null && previous != ChannelGroup.SEARCH) searchReturnGroup = previous
+        searchShowsJob?.cancel()
+        searchShowKeys.value = emptySet()
+        // Also the channels showing a show by that name (now or in the next day), like the full search.
+        val words = q.trim()
+        searchShowsPending.value = words.length >= 2
         searchQuery.value = q
         session.currentGroupId.value = ChannelGroup.SEARCH
+        if (words.length >= 2) searchShowsJob = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val keys = uiState.value.allVisibleChannels.map { it.key }
+                val found = searchUpcomingGuide(words, keys, System.currentTimeMillis(), GUIDE_SEARCH_SHOWS_AHEAD_MS)
+                if (searchQuery.value.trim() == words) searchShowKeys.value = found.keys
+            } finally {
+                // Results first, then "done", so "no matches" never shows before the shows are in.
+                if (searchQuery.value.trim() == words) searchShowsPending.value = false
+            }
+        }
     }
 
     /** Back from search results: the group you were in before searching (or the first group). */
     fun leaveSearch() {
+        searchShowsJob?.cancel()
+        searchShowKeys.value = emptySet()
+        searchShowsPending.value = false
         searchQuery.value = ""
         val back = searchReturnGroup?.takeIf { id -> uiState.value.groups.any { it.id == id } }
         session.currentGroupId.value = back ?: uiState.value.defaultGroupId
@@ -2412,10 +2437,14 @@ internal fun buildUi(
     stations: GuideStations? = null,
     /** For the special groups' names in the app's language; null keeps the English names. */
     context: Context? = null
-): LiveTvUiState = prepareGuideLists(channels, user, s, stations, context).select(groupIdRaw, query, hasSrc, exactGroup)
+): LiveTvUiState = prepareGuideLists(channels, user, s, stations, context).select(groupIdRaw, query, hasSrc, exactGroup, emptySet())
+
+/** How far ahead the guide's search looks for shows with the searched name. */
+private const val GUIDE_SEARCH_SHOWS_AHEAD_MS = 24L * 60 * 60 * 1000
 
 internal fun interface GuideLists {
-    fun select(groupId: String?, query: String, hasSources: Boolean, exactGroup: Boolean): LiveTvUiState
+    /** [showKeys]: channels kept in search results because a show on them matches the search. */
+    fun select(groupId: String?, query: String, hasSources: Boolean, exactGroup: Boolean, showKeys: Set<String>): LiveTvUiState
 }
 
 /** Prepare the lineup once while the user's group or search selection moves over it. */
@@ -2602,7 +2631,7 @@ internal fun prepareGuideLists(
     }
     val allRows by lazy(LazyThreadSafetyMode.NONE) { stations?.rows(sortedVisible) }
     val orderableGroupIds = pinned.map { it.id }
-    return GuideLists { groupIdRaw, query, hasSrc, exactGroup ->
+    return GuideLists { groupIdRaw, query, hasSrc, exactGroup, showKeys ->
         val groupId = if (exactGroup) groupIdRaw ?: "" else groupIdRaw?.takeIf { id -> groups.any { it.id == id } } ?: defaultGroupId
         val rawList = when {
             groupId == ChannelGroup.ALL && s.showAllChannelsGroup -> ordered(ChannelGroup.ALL, visible)
@@ -2612,9 +2641,12 @@ internal fun prepareGuideLists(
             groupId == ChannelGroup.RECENT -> recent
             groupId == ChannelGroup.SEARCH -> {
                 val q = query.trim()
-                if (q.isEmpty()) emptyList() else sorted(visible.filter {
-                    it.name.contains(q, ignoreCase = true) || it.number.toString() == q
-                })
+                if (q.isEmpty()) emptyList() else {
+                    // Channels whose name or number matches first, then channels showing a matching show.
+                    val byName = visible.filter { it.name.contains(q, ignoreCase = true) || it.number.toString() == q }
+                    val named = byName.mapTo(HashSet()) { it.key }
+                    sorted(byName) + sorted(visible.filter { it.key !in named && it.key in showKeys })
+                }
             }
             groupId in lockedIds -> emptyList()
             groupId.startsWith(ChannelGroup.CUSTOM_PREFIX) ->

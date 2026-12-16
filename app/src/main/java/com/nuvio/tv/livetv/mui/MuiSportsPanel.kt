@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -78,11 +79,16 @@ internal fun MuiSportsSidePanel(
             val ev = events.firstOrNull { it.id == evId }
             val all = ev?.let { matches[it.id] }.orEmpty()
             val match = all.firstOrNull { it.channel.key == playingKey }
+            // Not one of today's games (a regular show started from the guide, a catch-up): the channel and its show.
+            val other = rememberWindowShow(vm, now)
             val channelName = match?.channel?.name ?: matches.values.asSequence().flatten().firstOrNull { it.channel.key == playingKey }?.channel?.name
+                ?: other?.channel?.name
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                 MuiSportsVideo(vm, Modifier.fillMaxSize())
                 if (channelName != null) PlayingChip(channelName, Modifier.align(Alignment.TopStart).padding(10.dp))
             }
+            // Highlighting another game while one plays: its score shows here too, so it is never hidden by the video.
+            if (highlighted != null && highlighted.id != ev?.id) PanelScoreBand(highlighted, now, use24h, hideScores)
             if (ev != null) {
                 PanelScoreBand(ev, now, use24h, hideScores)
                 val plays = rememberScoringPlays(ev, hideScores, vm)
@@ -108,13 +114,34 @@ internal fun MuiSportsSidePanel(
                 all.firstOrNull { it.channel.key != playingKey }?.let {
                     MuiText(stringResource(R.string.msp_also_on, it.channel.name), size = 13, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
                 }
+                if (ev == null && other != null) {
+                    val label = if (other.catchup) stringResource(R.string.iptv_guide_catch_up) else null
+                    other.title?.let { MuiText(listOfNotNull(label, it).joinToString(" · "), size = 14, maxLines = 2, modifier = Modifier.padding(top = 4.dp)) }
+                    if (other.startMs != null && other.stopMs != null) {
+                        MuiText(com.nuvio.tv.livetv.ui.formatClock(other.startMs, use24h) + " – " + com.nuvio.tv.livetv.ui.formatClock(other.stopMs, use24h),
+                            size = 13, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
             }
             return@Column
         }
-        // ---- boards 35 / 36: the highlighted game
+        // ---- boards 35 / 36: the highlighted game. The content fades from one game to the next, not a hard swap.
+        androidx.compose.animation.Crossfade(targetState = highlighted, animationSpec = androidx.compose.animation.core.tween(180), label = "mspPanel") { shown ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PanelHighlight(vm, shown, matches, follows, now, use24h, hideScores)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PanelHighlight(
+    vm: SportsViewModel, highlighted: SportsEvent?, matches: Map<String, List<ChannelMatch>>, follows: SportsFollows,
+    now: Long, use24h: Boolean, hideScores: Boolean,
+) {
         val ev = highlighted ?: run {
             MuiText(stringResource(R.string.msp_panel_empty), size = 15, color = Mui.Dim, maxLines = 3)
-            return@Column
+            return
         }
         // The highlight moves quickly along a row: the table and the channels follow once it settles.
         var settled by remember { mutableStateOf(ev) }
@@ -135,7 +162,6 @@ internal fun MuiSportsSidePanel(
         } else if (settled.id == ev.id) {
             ChannelsCard(vm, ev, mine, now, use24h, Modifier.fillMaxWidth())
         }
-    }
 }
 
 /** A small "● Channel name" chip over the video. */

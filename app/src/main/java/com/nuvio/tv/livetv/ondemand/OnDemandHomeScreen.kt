@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.ondemand
 
+import com.nuvio.tv.livetv.ui.muiRowFocus
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import com.nuvio.tv.livetv.mui.muiScreenBackground
@@ -76,6 +77,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import com.nuvio.tv.livetv.mui.muiPageFrame
 
 /**
  * On Demand, Nuvio-home style: your provider's groups as rows, in whichever home layout Nuvio is
@@ -463,7 +465,7 @@ fun OnDemandHomeScreen(
         when {
             modernTidy -> com.nuvio.tv.livetv.mui.MuiTheme { com.nuvio.tv.livetv.mui.MuiScale(1280f) {
                 Column(
-                    Modifier.fillMaxSize().muiScreenBackground().padding(start = 40.dp, end = 40.dp, top = 26.dp),
+                    Modifier.fillMaxSize().muiScreenBackground().muiPageFrame(),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     val choices by viewModel.playlistChoices.collectAsStateWithLifecycle()
@@ -698,7 +700,6 @@ fun OnDemandHomeScreen(
             KindTab(stringResource(R.string.iptv_od_downloads), selected = false, modifier = Modifier.focusRequester(downloadsFocus), onClick = openDownloads)
             TopButton(Icons.Default.Search, stringResource(R.string.nav_search), Modifier.focusRequester(searchFocus), onClick = openSearch)
             TopButton(Icons.Default.Tune, stringResource(R.string.mui_od_settings), onClick = { showManage = true })
-            if (com.nuvio.tv.livetv.ui.ModernLook.on) com.nuvio.tv.livetv.mui.MuiTopClock()
         }
     }
 
@@ -865,9 +866,8 @@ private fun PlaylistPicker(
                 Column(
                     Modifier
                         .width(340.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.BackgroundElevated)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(com.nuvio.tv.livetv.ui.muiSheetColor("solid"))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -899,9 +899,7 @@ private fun PlaylistChoiceRow(name: String, detail: String?, selected: Boolean, 
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
-            .clip(shape)
-            .background(if (focused) colors.FocusBackground else Color.Transparent)
-            .border(if (focused) NuvioTheme.focusRing.border(2.dp) else androidx.compose.foundation.BorderStroke(2.dp, Color.Transparent), shape)
+            .muiRowFocus(focused, shape)
             .onFocusChanged { focused = it.isFocused }
             // A hidden playlist can still be highlighted (to read why it's dimmed) but not picked.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (enabled) onClick() }

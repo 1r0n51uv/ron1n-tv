@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.VerticalAlignBottom
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
@@ -50,6 +53,10 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tag
@@ -73,6 +80,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -127,22 +137,46 @@ internal fun MuiMenu(
     /** Shows the logo tile (with initials) in the header even when the channel has no logo. */
     logoName: String? = null,
     top: (@Composable () -> Unit)? = null,
+    /** Changing it puts the highlight on [focusIndex] again (a list that has just been worked out). */
+    focusKey: Any? = null,
+    /** Left / Right anywhere in the menu (tick lists: none / all). Null: Left and Right do nothing. */
+    onLeft: (() -> Unit)? = null,
+    onRight: (() -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
     MuiReturnFocusOnClose()
     val first = remember { FocusRequester() }
-    val startAt = if (focusIndex > 0) focusIndex else items.indexOfFirst { !it.header }.coerceAtLeast(0)
+    // The first item that can take the highlight, from [focusIndex] on (a heading never can).
+    val startAt = (focusIndex.coerceAtLeast(0) until items.size).firstOrNull { !items[it].header }
+        ?: items.indexOfFirst { !it.header }.coerceAtLeast(0)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(
         initialFirstVisibleItemIndex = (startAt - 3).coerceAtLeast(0)
     )
-    LaunchedEffect(Unit) {
+    // Runs again when a list that was still loading arrives (Assign EPG, Change logo), or when [focusKey] changes.
+    LaunchedEffect(items.any { !it.header }, focusKey) {
+        if (items.none { !it.header }) return@LaunchedEffect
+        // On a slow TV the list is not on screen after 40 ms: keep trying until the highlight is really in the menu.
         delay(40)
-        runCatching { first.requestFocus() }
+        // The item to land on may be further down than the list shows: bring it into view first.
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == startAt }) {
+            runCatching { listState.scrollToItem((startAt - 3).coerceAtLeast(0)) }
+        }
+        var tries = 0
+        while (tries < 40 && runCatching { first.requestFocus() }.isFailure) { delay(50); tries++ }
     }
     val slide = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { if (slide.value > 0f) slide.animateTo(0f, androidx.compose.animation.core.tween(170)) }
     MuiScale {
-    Box(Modifier.fillMaxSize().background(Mui.Scrim).muiOwnsRemote(onClose)) {
+    val sideKeys = if (onLeft == null && onRight == null) Modifier else Modifier.onPreviewKeyEvent { e ->
+        val left = e.key == androidx.compose.ui.input.key.Key.DirectionLeft
+        val right = e.key == androidx.compose.ui.input.key.Key.DirectionRight
+        if (!left && !right) return@onPreviewKeyEvent false
+        if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+            if (left) onLeft?.invoke() else onRight?.invoke()
+        }
+        true
+    }
+    Box(Modifier.fillMaxSize().background(Mui.Scrim).then(sideKeys).muiOwnsRemote(onClose)) {
         Column(
             Modifier.align(Alignment.CenterEnd).graphicsLayer { translationX = slide.value * size.width }.fillMaxHeight().width(if (wide) 610.dp else 420.dp)
                 .background(Mui.Panel).padding(horizontal = 22.dp, vertical = 30.dp)
@@ -244,8 +278,8 @@ internal fun MuiReorderMenu(
     MuiMenu(
         title = title, subtitle = subtitle, onClose = onClose,
         items = buildList {
-            add(MuiItem(backLabel, hint = if (canBack) null else "Already first", icon = Icons.Filled.ChevronLeft) { if (canBack) onMove(-1) })
-            add(MuiItem(forwardLabel, hint = if (canForward) null else "Already last", icon = Icons.Filled.ChevronRight) { if (canForward) onMove(1) })
+            add(MuiItem(backLabel, hint = if (canBack) null else stringResource(R.string.mui7_already_first), icon = Icons.Filled.ChevronLeft) { if (canBack) onMove(-1) })
+            add(MuiItem(forwardLabel, hint = if (canForward) null else stringResource(R.string.mui7_already_last), icon = Icons.Filled.ChevronRight) { if (canForward) onMove(1) })
             addAll(extra)
             add(MuiItem(stringResource(R.string.mui_done), icon = Icons.Filled.Check) { onClose() })
         },
@@ -339,6 +373,7 @@ internal fun MuiChannelOptions(
     var sheet by remember { mutableStateOf(ChannelSheet.MENU) }
     /** The show Fix match is open for. */
     var fixShow by remember { mutableStateOf<com.nuvio.tv.livetv.model.EpgProgram?>(null) }
+    val cantReplay = stringResource(R.string.mui_guide_replay_unavailable)
     when (sheet) {
         ChannelSheet.MENU -> {
             val nowMs = vm.now.value
@@ -364,17 +399,29 @@ internal fun MuiChannelOptions(
                 // The number follows the place: it takes the number of the place it moves to.
                 vm.swapChannelNumbers(current, passed)
             }
+            fun moveToEnd(top: Boolean) {
+                if (index < 0) return
+                val keys = channels.map { it.key }.toMutableList()
+                val k = keys.removeAt(index)
+                if (top) keys.add(0, k) else keys.add(k)
+                vm.saveOrder(groupId, keys)
+            }
+            // The Calendar's bell for the show this menu is about: follow the show, or put this movie on the Calendar.
+            val bellShow = (pickedShow ?: vm.currentProgram(channel.key, nowMs) ?: upcoming)
+                ?.takeIf { it.channelNameSchedule == null && !com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(it.title) }
+            val bell = com.nuvio.tv.livetv.calendar.rememberLiveBell(bellShow, channel)
+            val removedRecent = stringResource(R.string.iptv_guide_removed_recent)
             MuiMenu(
                 title = channel.name,
-                subtitle = "Channel ${current.number}",
+                subtitle = stringResource(R.string.iptv_repository_unnamed_channel, current.number.toString()),
                 headerLogo = channel.logo,
                 logoName = channel.name,
                 onClose = onClose,
                 items = buildList {
                     val menuContext = androidx.compose.ui.platform.LocalContext.current
-                    add(MuiItem(if (isFavorite) "Remove from favorites" else "Add to favorites", icon = Icons.Filled.Star) { vm.toggleFavorite(channel); onClose() })
+                    add(MuiItem(stringResource(if (isFavorite) R.string.livetv_backups_remove_favorite else R.string.livetv_backups_add_favorite), icon = Icons.Filled.Star) { vm.toggleFavorite(channel); onClose() })
                     if (upcoming != null) {
-                        add(MuiItem(if (reminded) "Cancel reminder" else "Remind me", hint = upcoming.title,
+                        add(MuiItem(stringResource(if (reminded) R.string.iptv_guide_cancel_reminder else R.string.iptv_guide_remind_me), hint = upcoming.title,
                             icon = if (reminded) Icons.Filled.NotificationsActive else Icons.Filled.Notifications) {
                             vm.toggleReminder(channel, upcoming); onClose()
                         })
@@ -383,10 +430,10 @@ internal fun MuiChannelOptions(
                         com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(menuContext, channel.key); onClose()
                     })
                     add(MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
-                    add(MuiItem("Schedule a recording…", hint = "Pick a time, once or on repeat", icon = Icons.Filled.Schedule) { sheet = ChannelSheet.SCHEDULE })
+                    add(MuiItem(stringResource(R.string.livetv_backups_schedule_recording), hint = stringResource(R.string.mui_schedule_hint), icon = Icons.Filled.Schedule) { sheet = ChannelSheet.SCHEDULE })
                     if (vm.canWatchFromStart(channel)) {
                         add(MuiItem(stringResource(vm.restartLabel(channel)), icon = Icons.Filled.Replay) {
-                            if (vm.watchFromStart(channel)) { onClose(); onWatchFull() } else LiveTvNotice.show("This channel can't replay that")
+                            if (vm.watchFromStart(channel)) { onClose(); onWatchFull() } else LiveTvNotice.show(cantReplay)
                         })
                     }
                     // ---- watching
@@ -414,6 +461,9 @@ internal fun MuiChannelOptions(
                         if (vm.canFixMatch(show, channel)) add(MuiItem(stringResource(R.string.iptv_od_fix_match), hint = show.title, icon = Icons.Filled.Image) {
                             fixShow = show; sheet = ChannelSheet.FIX_MATCH
                         })
+                        bell?.let { b ->
+                            add(MuiItem(b.label, hint = b.value, selected = b.on, icon = if (b.on) Icons.Filled.NotificationsActive else Icons.Filled.Notifications) { b.toggle(); onClose() })
+                        }
                         val series = vm.isSeries(channel, show)
                         add(MuiItem(stringResource(if (series) R.string.mui7_stop_series else R.string.mui7_record_series), hint = show.title, icon = Icons.Filled.Subscriptions) {
                             LiveTvNotice.show(vm.toggleSeries(channel, show)); onClose()
@@ -428,6 +478,11 @@ internal fun MuiChannelOptions(
                         })
                     }
                     // ---- groups
+                    if (groupId == com.nuvio.tv.livetv.model.ChannelGroup.RECENT) {
+                        add(MuiItem(stringResource(R.string.iptv_guide_remove_from_recent), icon = Icons.Filled.RemoveCircleOutline) {
+                            vm.removeFromRecent(channel.key); LiveTvNotice.show(removedRecent); onClose()
+                        })
+                    }
                     if (groupId.startsWith(com.nuvio.tv.livetv.model.ChannelGroup.CUSTOM_PREFIX)) {
                         add(MuiItem(stringResource(R.string.mui7_remove_from_group), icon = Icons.Filled.RemoveCircleOutline) { vm.removeFromGroup(groupId, channel); onClose() })
                     }
@@ -442,8 +497,13 @@ internal fun MuiChannelOptions(
                         add(MuiItem(stringResource(R.string.mui7_manage_visibility), hint = stringResource(R.string.mui7_vis_ch_hint), icon = Icons.Filled.Visibility) { sheet = ChannelSheet.VISIBILITY })
                     }
                     // Both stay in the list (so the cursor never jumps); at an end the move just does nothing.
-                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_up), hint = if (index > 0) "Position ${index + 1} of ${channels.size}" else "Already first", icon = Icons.Filled.ArrowUpward) { move(-1) })
-                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_down), hint = if (index < channels.size - 1) "Position ${index + 1} of ${channels.size}" else "Already last", icon = Icons.Filled.ArrowDownward) { move(1) })
+                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_up), hint = if (index > 0) stringResource(R.string.mui7_position_of, index + 1, channels.size) else stringResource(R.string.mui7_already_first), icon = Icons.Filled.ArrowUpward) { move(-1) })
+                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_down), hint = if (index < channels.size - 1) stringResource(R.string.mui7_position_of, index + 1, channels.size) else stringResource(R.string.mui7_already_last), icon = Icons.Filled.ArrowDownward) { move(1) })
+                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_to_top), hint = if (index == 0) stringResource(R.string.mui7_already_first) else null, icon = Icons.Filled.VerticalAlignTop) { if (index > 0) moveToEnd(true) })
+                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_to_bottom), hint = if (index == channels.size - 1) stringResource(R.string.mui7_already_last) else null, icon = Icons.Filled.VerticalAlignBottom) { if (index < channels.size - 1) moveToEnd(false) })
+                    if (groupId == com.nuvio.tv.livetv.model.ChannelGroup.FAVORITES || groupId.startsWith(com.nuvio.tv.livetv.model.ChannelGroup.CUSTOM_PREFIX)) {
+                        add(MuiItem(stringResource(R.string.iptv_guide_sort_a_z), icon = Icons.Filled.SortByAlpha) { vm.sortListByName(groupId); onClose() })
+                    }
                     add(MuiItem(stringResource(R.string.mui_rename), icon = Icons.Filled.Edit) { sheet = ChannelSheet.RENAME })
                     add(MuiItem(stringResource(R.string.mui_assign_epg), hint = stringResource(R.string.mui_pick_the_guide_for_this_channel), icon = Icons.Filled.DateRange) { sheet = ChannelSheet.EPG })
                     add(MuiItem(stringResource(R.string.mui_change_logo), icon = Icons.Filled.Image) { sheet = ChannelSheet.LOGO })
@@ -487,93 +547,286 @@ internal fun MuiChannelOptions(
         ChannelSheet.COPY_SEVERAL -> MuiCopySeveral(vm, channel, channels, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
         ChannelSheet.VISIBILITY -> MuiChannelVisibility(vm, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
         ChannelSheet.LOGO -> MuiLogoPicker(vm, channel, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
-        ChannelSheet.EPG -> MuiEpgPicker(vm, channel, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
+        ChannelSheet.EPG -> MuiEpgPicker(vm, channel, channels, onBack = { sheet = ChannelSheet.MENU })
         ChannelSheet.FIX_MATCH -> fixShow?.let { show ->
             com.nuvio.tv.livetv.ui.GuideFixMatch(vm, show, channel, onDone = onClose)
         }
     }
 }
 
+/**
+ * Change logo, with everything the classic panel has: logos from your playlists and guides first (shown
+ * straight away), then the logo libraries and TMDB; Search, a logo's address from your phone, back to
+ * the channel's own logo, and which places it looks in (Sources). The logo in use is ticked.
+ */
 @Composable
 private fun MuiLogoPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
-    val choices by produceState<List<com.nuvio.tv.livetv.data.LogoChoice>?>(null, channel.key) {
-        value = runCatching { vm.logoChoices(context, channel, "", true) }.getOrDefault(emptyList())
+    var query by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    var phoneOpen by remember { mutableStateOf(false) }
+    var sourcesOpen by remember { mutableStateOf(false) }
+    val settings by vm.settings.collectAsState()
+    val logoSourcesOff = settings.logoSourcesOff
+    // Your guides' logos come with their channel lists.
+    val guideLists by vm.epgSources.collectAsState()
+    var choices by remember { mutableStateOf<List<com.nuvio.tv.livetv.data.LogoChoice>?>(null) }
+    var libraryLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(channel.key, query, logoSourcesOff, guideLists.isEmpty()) {
+        // Your playlists and guides straight away; the libraries' lists may need fetching first.
+        choices = null
+        choices = try {
+            vm.logoChoices(context, channel, query, withLibrary = false)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        libraryLoading = true
+        try {
+            choices = vm.logoChoices(context, channel, query, withLibrary = true)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+        libraryLoading = false
     }
-    val list = choices
-    if (list == null) {
-        MuiMenu("Change logo", "Looking for logos…", emptyList(), onBack)
+    LaunchedEffect(Unit) { vm.ensureEpgLists() }
+    if (asking) {
+        MuiTextPrompt(
+            title = stringResource(R.string.iptv_guide_search_logos),
+            initial = query.ifBlank { com.nuvio.tv.livetv.ui.epgSearchSeed(channel.name) },
+            hint = stringResource(R.string.iptv_guide_channel_name),
+            onDone = { query = it.trim(); asking = false },
+            onClose = { asking = false },
+        )
         return
     }
+    val picked = vm.hasPickedLogo(channel)
+    val fromPlaylists = stringResource(R.string.iptv_guide_from_playlists)
+    val fromGuides = stringResource(R.string.iptv_guide_from_guides)
+    val tmdb = stringResource(R.string.iptv_guide_tmdb_logos)
+    val libraries = stringResource(R.string.iptv_guide_logo_libraries)
+    val inUseTag = stringResource(R.string.iptv_assign_epg_tag_in_use)
+    val list = choices
+    val emptyText = when {
+        list == null -> stringResource(R.string.iptv_guide_finding_logos)
+        list.isEmpty() && !libraryLoading ->
+            if (query.isBlank()) stringResource(R.string.iptv_guide_no_logos_found) else stringResource(R.string.iptv_guide_no_logos_match, query)
+        else -> null
+    }
+    val lookingText = stringResource(R.string.iptv_guide_looking_in_libraries)
+    val actions = listOf(
+        MuiItem(stringResource(R.string.nav_search), hint = query.ifBlank { null }, icon = Icons.Filled.Search) { asking = true },
+        MuiItem(stringResource(R.string.iptv_guide_from_phone), icon = Icons.Filled.PhoneAndroid) { phoneOpen = true },
+        MuiItem(stringResource(R.string.iptv_guide_its_own), selected = !picked, icon = Icons.Filled.Refresh) { vm.setChannelLogo(channel, null); onDone() },
+        MuiItem(stringResource(R.string.iptv_guide_sources), icon = Icons.Filled.Tune) { sourcesOpen = true },
+    )
+    val items = buildList {
+        addAll(actions)
+        emptyText?.let { add(MuiItem(it, header = true)) }
+        var lastGroup = -1
+        list.orEmpty().forEach { c ->
+            if (c.group != lastGroup) {
+                lastGroup = c.group
+                add(MuiItem(when (c.group) {
+                    com.nuvio.tv.livetv.data.LogoChoice.PLAYLISTS -> fromPlaylists
+                    com.nuvio.tv.livetv.data.LogoChoice.GUIDES -> fromGuides
+                    com.nuvio.tv.livetv.data.LogoChoice.TMDB -> tmdb
+                    else -> libraries
+                }, header = true))
+            }
+            val inUse = c.url == channel.logo
+            add(MuiItem(c.name, hint = if (inUse) "${c.from}  ·  $inUseTag" else c.from, logo = c.url, selected = inUse) {
+                vm.setChannelLogo(channel, c.url); onDone()
+            })
+        }
+        if (libraryLoading && list != null) add(MuiItem(lookingText, header = true))
+    }
     MuiMenu(
-        title = stringResource(R.string.mui_change_logo),
-        subtitle = channel.name,
+        title = stringResource(R.string.iptv_guide_change_logo),
+        subtitle = listOfNotNull(
+            channel.name,
+            stringResource(if (picked) R.string.iptv_guide_using_your_pick else R.string.iptv_guide_using_own_logo),
+            query.takeIf { it.isNotBlank() }?.let { "\"$it\"" },
+        ).joinToString("  ·  "),
+        headerLogo = channel.logo,
+        logoName = channel.name,
         onClose = onBack,
         wide = true,
-        items = buildList {
-            if (vm.hasPickedLogo(channel)) add(MuiItem(stringResource(R.string.mui_use_the_original_logo)) { vm.setChannelLogo(channel, null); onDone() })
-            list.take(60).forEach { c -> add(MuiItem(c.name, hint = c.from, logo = c.url) { vm.setChannelLogo(channel, c.url); onDone() }) }
-        },
+        // Onto the first logo once the list is there (Up reaches Search and the other buttons).
+        focusIndex = if (list.isNullOrEmpty()) 0 else actions.size,
+        focusKey = list != null,
+        items = items,
     )
+    if (sourcesOpen) {
+        com.nuvio.tv.livetv.ui.LogoSourcesDialog(
+            off = logoSourcesOff.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+            onToggle = { key ->
+                vm.updateSettings { st ->
+                    val now = st.logoSourcesOff.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    st.copy(logoSourcesOff = (if (key in now) now - key else now + key).sorted().joinToString(","))
+                }
+            },
+            onDismiss = { sourcesOpen = false },
+        )
+    }
+    if (phoneOpen) {
+        com.nuvio.tv.livetv.ui.LogoFromPhoneDialog(
+            channelName = channel.name,
+            onDismiss = { phoneOpen = false },
+            onUrl = { url -> phoneOpen = false; vm.setChannelLogo(channel, url); onDone() },
+        )
+    }
 }
 
+private class EpgPick(val source: com.nuvio.tv.livetv.model.EpgSourceChannels, val entry: com.nuvio.tv.livetv.model.EpgChannelEntry)
+
+/**
+ * Assign EPG, with everything the classic panel has: every guide's channels in one list (or one guide's),
+ * opening on the channel in use or the closest name; Search, Unassigned only, Full scan, and Unassign /
+ * Automatic. The top line says what the channel uses now.
+ */
 @Composable
-private fun MuiEpgPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () -> Unit, onDone: () -> Unit) {
+private fun MuiEpgPicker(vm: LiveTvViewModel, opened: LiveChannel, channels: List<LiveChannel>, onBack: () -> Unit) {
+    // Stays open after a pick (as the classic panel did): Next / Previous channel move it along the list, so
+    // several channels can be assigned in a row. Back closes it.
+    var channel by remember { mutableStateOf(opened) }
+    val at = channels.indexOfFirst { it.key == channel.key }
+    val nextCh = channels.getOrNull(at + 1).takeIf { at >= 0 }
+    val prevCh = channels.getOrNull(at - 1).takeIf { at > 0 }
     val allSources by vm.epgSources.collectAsState()
     // Only the guides switched on for this channel's playlist (as in the classic Assign EPG panel).
     val sources = remember(allSources, channel.sourceId) {
         allSources.filter { it.playlistIds == null || channel.sourceId in it.playlistIds }
     }
+    val listsLoading by vm.epgListsLoading.collectAsState()
     // Your pick (this spot's own, else the original's) and the automatic match, to tag the guide channel in use.
     val user by vm.userState.collectAsState()
     val autoMatches by vm.epgAutoMatches.collectAsState()
     val baseKey = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(channel.key)
     val current = user.epgOverrides[channel.key] ?: user.epgOverrides[baseKey]
     val automatic = autoMatches[channel.key] ?: autoMatches[baseKey]
-    var source by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf(channel.name) }
+    var query by remember { mutableStateOf("") }
+    var sourceFilter by remember { mutableStateOf<String?>(null) }
+    var unassignedOnly by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    var pickingGuide by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         vm.ensureEpgLists()
         onDispose { vm.releaseEpgLists(); vm.commitEpgChanges() }
     }
-    if (asking) {
-        MuiTextPrompt("Search guide channels", query, onDone = { query = it; asking = false }, onClose = { asking = false })
-        return
+    // Worked out away from the screen: guides can hold tens of thousands of channels.
+    val ready by produceState<Pair<List<EpgPick>, Int>?>(null, sources, query, sourceFilter, unassignedOnly, current, channel.key) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+            val rows = sources.asSequence()
+                .filter { sourceFilter == null || it.sourceId == sourceFilter }
+                .flatMap { src ->
+                    src.channels.asSequence()
+                        .filter { e ->
+                            // Unassigned: guide channels not feeding any playlist channel yet (this channel's own pick stays).
+                            !unassignedOnly || e.id !in src.usedIds ||
+                                (current != null && current.sourceId == src.sourceId && current.xmltvId == e.id)
+                        }
+                        .map { EpgPick(src, it) }
+                }
+                .filter { r -> words.isEmpty() || (r.entry.names + r.entry.id).joinToString(" ").lowercase().let { h -> words.all { it in h } } }
+                .map { it to it.entry.displayName.lowercase() }
+                .sortedWith(compareBy<Pair<EpgPick, String>>({ it.second }, { it.first.source.label }))
+                .map { it.first }
+                .toList()
+            // Where it opens: the channel in use, else the closest name, else where the name would be.
+            val anchor = (current ?: automatic)?.let { a -> rows.indexOfFirst { it.source.sourceId == a.sourceId && it.entry.id == a.xmltvId } }?.takeIf { it >= 0 }
+                ?: com.nuvio.tv.livetv.ui.epgClosestRow(rows.map { it.entry }, channel.name, channel.tvgName)
+                ?: com.nuvio.tv.livetv.ui.epgSearchSeed(channel.name).lowercase().let { key ->
+                    rows.indexOfFirst { it.entry.displayName.lowercase() >= key }.takeIf { it >= 0 } ?: (rows.size - 1).coerceAtLeast(0)
+                }
+            rows to anchor
+        }
     }
-    val src = sources.firstOrNull { it.sourceId == source }
-    if (src == null) {
-        MuiMenu(
-            title = stringResource(R.string.mui_assign_epg),
-            subtitle = if (sources.isEmpty()) "Loading guides…" else "Pick a guide",
-            onClose = onBack,
-            items = sources.map { s -> MuiItem(s.name, hint = "${s.label} · ${s.channels.size} channels") { source = s.sourceId } },
+    if (asking) {
+        MuiTextPrompt(
+            title = stringResource(R.string.iptv_guide_search_guide_channels),
+            initial = query,
+            hint = stringResource(R.string.iptv_guide_channel_name_or_id),
+            onDone = { query = it.trim(); asking = false },
+            onClose = { asking = false },
         )
         return
     }
-    val words = query.lowercase().split(' ').filter { it.isNotBlank() }
-    val matches = remember(src, query) {
-        src.channels.filter { e -> val n = (e.names + e.id).joinToString(" ").lowercase(); words.all { it in n } }.take(60)
-    }
-    MuiMenu(
-        title = src.name,
-        subtitle = "Search: $query",
-        onClose = { source = null },
-        wide = true,
-        items = buildList {
-            add(MuiItem(stringResource(R.string.mui_search), hint = stringResource(R.string.mui_change_the_words)) { asking = true })
-            matches.forEach { e ->
-                val inUse = current != null && current.sourceId == src.sourceId && current.xmltvId == e.id
-                val autoMatch = current == null && automatic != null && automatic.sourceId == src.sourceId && automatic.xmltvId == e.id
-                val tag = when {
-                    inUse -> stringResource(R.string.iptv_assign_epg_tag_in_use)
-                    autoMatch -> stringResource(R.string.iptv_assign_epg_tag_auto)
-                    else -> null
+    val allGuides = stringResource(R.string.iptv_guide_all_guides)
+    if (pickingGuide) {
+        MuiMenu(
+            title = stringResource(R.string.iptv_guide_show_channels_from),
+            onClose = { pickingGuide = false },
+            focusIndex = 1 + sources.indexOfFirst { it.sourceId == sourceFilter }.coerceAtLeast(-1),
+            items = buildList {
+                add(MuiItem(allGuides, selected = sourceFilter == null) { sourceFilter = null; pickingGuide = false })
+                sources.forEach { s ->
+                    add(MuiItem(s.name, hint = s.label, selected = sourceFilter == s.sourceId) { sourceFilter = s.sourceId; pickingGuide = false })
                 }
-                add(MuiItem(e.displayName, hint = if (tag != null) "${e.id}  ·  $tag" else e.id, logo = e.icon, selected = inUse || autoMatch) {
-                    vm.setChannelEpg(channel, src.sourceId, e.id); onDone()
+            },
+        )
+        return
+    }
+    // What the channel uses now: your pick, or the automatic match.
+    val using = if (current?.isNone == true) stringResource(R.string.iptv_guide_epg_unassigned_none) else (current ?: automatic)?.let { a ->
+        val src = sources.firstOrNull { it.sourceId == a.sourceId }
+        val name = src?.channels?.firstOrNull { it.id == a.xmltvId }?.displayName
+        val shown = if (name != null && name != a.xmltvId) "$name · ${a.xmltvId}" else a.xmltvId
+        if (current != null) {
+            if (src != null) stringResource(R.string.iptv_guide_epg_assigned_source, shown, src.label) else stringResource(R.string.iptv_guide_epg_assigned, shown)
+        } else {
+            if (src != null) stringResource(R.string.iptv_guide_epg_automatic_source, shown, src.label) else stringResource(R.string.iptv_guide_epg_automatic, shown)
+        }
+    } ?: stringResource(R.string.iptv_guide_epg_automatic_none)
+    val rows = ready?.first.orEmpty()
+    val emptyText = if (rows.isNotEmpty()) null else stringResource(when {
+        listsLoading && sources.isEmpty() -> R.string.iptv_guide_guides_loading
+        ready == null && sources.isNotEmpty() -> R.string.iptv_guide_loading_guide_channels
+        sources.isEmpty() -> R.string.iptv_guide_no_guides_loaded
+        else -> R.string.iptv_guide_no_guide_channels_match
+    })
+    val inUseTag = stringResource(R.string.iptv_assign_epg_tag_in_use)
+    val autoTag = stringResource(R.string.iptv_assign_epg_tag_auto)
+    val actions = listOfNotNull(
+        nextCh?.let { n -> MuiItem(stringResource(R.string.remote_action_next_channel), hint = n.name, icon = Icons.Filled.ArrowDownward) { channel = n } },
+        prevCh?.let { pr -> MuiItem(stringResource(R.string.remote_action_previous_channel), hint = pr.name, icon = Icons.Filled.ArrowUpward) { channel = pr } },
+        MuiItem(stringResource(R.string.nav_search), hint = query.ifBlank { null }, icon = Icons.Filled.Search) { asking = true },
+        MuiItem(stringResource(R.string.iptv_guide_show_channels_from), hint = sources.firstOrNull { it.sourceId == sourceFilter }?.name ?: allGuides, icon = Icons.Filled.DateRange) { pickingGuide = true },
+        MuiItem(
+            stringResource(if (unassignedOnly) R.string.iptv_settings_all_channels else R.string.iptv_guide_unassigned),
+            icon = Icons.Filled.FilterAlt,
+        ) { unassignedOnly = !unassignedOnly },
+        MuiItem(stringResource(R.string.iptv_guide_full_scan), icon = Icons.Filled.Refresh) { vm.fullEpgScan() },
+        MuiItem(
+            stringResource(if (current?.isNone == true) R.string.iptv_settings_automatic else R.string.iptv_guide_unassign),
+            icon = Icons.Filled.LinkOff,
+        ) { vm.unassignChannelEpg(channel) },
+    )
+    val items = remember(rows, current, automatic, emptyText, query, sourceFilter, unassignedOnly, sources, channel.key) {
+        buildList {
+            addAll(actions)
+            emptyText?.let { add(MuiItem(it, header = true)) }
+            rows.forEach { r ->
+                val e = r.entry
+                val inUse = current != null && current.sourceId == r.source.sourceId && current.xmltvId == e.id
+                val autoMatch = current == null && automatic != null && automatic.sourceId == r.source.sourceId && automatic.xmltvId == e.id
+                val tag = when { inUse -> inUseTag; autoMatch -> autoTag; else -> null }
+                val hint = listOfNotNull(e.id, r.source.label, tag).joinToString("  ·  ")
+                add(MuiItem(e.displayName, hint = hint, logo = e.icon, selected = inUse || autoMatch) {
+                    vm.setChannelEpg(channel, r.source.sourceId, e.id)
                 })
             }
-        },
+        }
+    }
+    MuiMenu(
+        title = stringResource(R.string.iptv_guide_assign_epg),
+        subtitle = listOfNotNull(
+            channel.name,
+            using,
+            stringResource(R.string.iptv_guide_unassigned_channels).takeIf { unassignedOnly },
+            stringResource(R.string.iptv_guide_reading_guide_lists).takeIf { listsLoading },
+        ).joinToString("  ·  "),
+        onClose = onBack,
+        wide = true,
+        // Onto the channel in use (or the closest name) once the list is worked out.
+        focusIndex = if (rows.isEmpty()) 0 else actions.size + (ready?.second ?: 0),
+        focusKey = ready,
+        items = items,
     )
 }

@@ -471,12 +471,9 @@ internal fun LiveFocusRow(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     // Selected = solid theme-colour fill (callers draw OnSecondary text on it when not focused).
-    val colors = liveCellColors(focused, if (selected) NuvioTheme.colors.Secondary else Color.Transparent)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.background)
-            .border(2.dp, colors.border, RoundedCornerShape(8.dp))
+            .muiRowFocus(focused, RoundedCornerShape(12.dp), if (selected) NuvioTheme.colors.Secondary else Color.Transparent)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused?.invoke()
@@ -514,11 +511,10 @@ internal fun ChannelLogo(url: String?, size: Dp, modifier: Modifier = Modifier, 
         !backup.isNullOrBlank() && backup != url && !DeadLogos.isDead(backup) -> backup
         else -> null
     }
-    // Modern Interface: the logo sits on a small white rounded tile (so any logo reads on black).
-    val tile = ModernLook.on && shown != null
+    // No box behind the logo, in either look: white and dark logos both read straight on the panel.
+    val tile = false
     Box(
-        modifier = modifier.size(width = size * 1.6f, height = size)
-            .then(if (tile) Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White) else Modifier),
+        modifier = modifier.size(width = size * 1.6f, height = size),
         contentAlignment = Alignment.Center
     ) {
         if (shown != null) {
@@ -656,6 +652,22 @@ internal fun LiveTag(text: String, background: Color, color: Color, modifier: Mo
 }
 
 /**
+ * The Modern Interface's pop-up colour (its side panels and dialogs), a touch see-through over video at the
+ * play bar's lighter darkness levels ("standard" = Lightest, "darker" = Standard, "solid" = Darkest).
+ */
+internal fun muiSheetColor(level: String): Color =
+    com.nuvio.tv.livetv.mui.Mui.Panel.copy(alpha = when (level) { "solid" -> 1f; "darker" -> 0.96f; else -> 0.88f })
+
+/**
+ * The Modern Interface's highlight for a menu line or tile: a lighter fill and the accent ring where the remote is
+ * (outline = the remote's focus); [idle] is drawn otherwise (the theme colour for a picked line).
+ */
+internal fun Modifier.muiRowFocus(focused: Boolean, shape: androidx.compose.ui.graphics.Shape, idle: Color = Color.Transparent): Modifier =
+    this.clip(shape)
+        .background(if (focused) com.nuvio.tv.livetv.mui.Mui.Focus else idle, shape)
+        .border(2.dp, if (focused) com.nuvio.tv.livetv.mui.Mui.accent else Color.Transparent, shape)
+
+/**
  * How dark [LiveDialog] panels are ("standard", "darker" or "solid", as [glassColor] takes them).
  * The player sets it to the play bar's darkness, so menus over the video match the bar.
  */
@@ -673,7 +685,7 @@ internal fun LiveDialog(
     anchor: androidx.compose.ui.geometry.Rect? = null,
     minWidth: Dp = 320.dp,
     corner: Dp = 20.dp,
-    pad: Dp = 20.dp,
+    pad: Dp = 24.dp,
     content: @Composable () -> Unit
 ) {
     // A dialog opened by a long press appears while OK is still held. Swallow the rest of that
@@ -706,22 +718,26 @@ internal fun LiveDialog(
                 }
                 .widthIn(min = minWidth, max = width)
                 .heightIn(max = 620.dp)
-                // The same dark glass as the play bar and the ⚙ panels.
-                .glass(glassColor(glassLevel), RoundedCornerShape(corner))
+                // The Modern Interface's card (as its side panels and dialogs), as dark as the play bar over video.
+                .clip(RoundedCornerShape(corner))
+                .background(muiSheetColor(glassLevel))
                 .padding(pad)
         ) {
             content()
         }
     }
+    // Settings › Live TV › Look › Interface size: every pop-up grows and shrinks with it, like the Modern pages
+    // (one opened from a Modern page already has that page's size).
+    val scaled: @Composable () -> Unit = { LiveInterfaceSize(body) }
     if (anchor == null) {
-        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { body() }
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { scaled() }
     } else {
         val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }
         androidx.compose.ui.window.Popup(
             popupPositionProvider = remember(anchor, gap) { AboveAnchor(anchor, gap) },
             onDismissRequest = onDismiss,
             properties = androidx.compose.ui.window.PopupProperties(focusable = true)
-        ) { body() }
+        ) { scaled() }
     }
 }
 
@@ -1203,3 +1219,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.paintOutline(
     }
 }
 
+/**
+ * Settings › Live TV › Look › Interface size for the pop-ups and panels over the player: they grow and shrink
+ * with it like the Modern pages. Inside a Modern page (already sized by it) nothing changes.
+ */
+@Composable
+internal fun LiveInterfaceSize(content: @Composable () -> Unit) {
+    if (com.nuvio.tv.livetv.mui.LocalMuiScaled.current) { content(); return }
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val k = com.nuvio.tv.livetv.modern.ModernPrefs.sizeFactor
+    if (k == 1f) { content(); return }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, d.fontScale)
+    ) { content() }
+}

@@ -23,6 +23,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,9 +57,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.mui.Mui
+import com.nuvio.tv.livetv.mui.MuiActionRound
 import com.nuvio.tv.livetv.mui.MuiFocusBox
+import com.nuvio.tv.livetv.record.muiEpisodeBlock
 import com.nuvio.tv.livetv.mui.MuiPill
 import com.nuvio.tv.livetv.mui.muiRememberFocus
 import com.nuvio.tv.livetv.mui.muiGlowPadding
@@ -64,6 +75,8 @@ import com.nuvio.tv.livetv.mui.MuiTitleHero
 import com.nuvio.tv.livetv.record.MuiTitleRow
 import com.nuvio.tv.livetv.record.RecordingStorage
 import java.util.Locale
+import com.nuvio.tv.livetv.mui.MuiTopBarGap
+import com.nuvio.tv.livetv.mui.muiTopBarRow
 
 /*
  * The Downloads page in the Modern look (the approved "Downloads" board): the title with All / Movies /
@@ -90,23 +103,23 @@ internal fun MuiDownloadsHeader(
     onMoveAll: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MuiText(stringResource(R.string.iptv_od_downloads), size = 24, strong = true, modifier = Modifier.padding(end = 10.dp))
+    Row(Modifier.muiTopBarRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(MuiTopBarGap)) {
         Row(
             Modifier.focusProperties { enter = { tabReqs[tab] } }.focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The tab you're on shows its name; the others are round icons until highlighted.
             listOf(
-                stringResource(R.string.mui_dl_all) to MUI_DL_ALL,
-                stringResource(R.string.iptv_od_movies) to MUI_DL_MOVIES,
-                stringResource(R.string.iptv_od_series) to MUI_DL_SERIES,
-            ).forEach { (text, index) ->
-                MuiPill(
-                    text = text,
+                Triple(stringResource(R.string.mui_dl_all), Icons.Filled.Apps, MUI_DL_ALL),
+                Triple(stringResource(R.string.iptv_od_movies), Icons.Filled.Movie, MUI_DL_MOVIES),
+                Triple(stringResource(R.string.iptv_od_series), Icons.Filled.VideoLibrary, MUI_DL_SERIES),
+            ).forEach { (text, icon, index) ->
+                MuiTopRound(
+                    icon, text,
                     selected = tab == index,
                     requester = tabReqs[index],
-                    height = MuiTopBarHeight,
+                    showName = tab == index,
                     onFocusChange = { if (it && tab != index) onTab(index) },
                     onClick = { onTab(index) },
                 )
@@ -114,7 +127,7 @@ internal fun MuiDownloadsHeader(
         }
         Spacer(Modifier.weight(1f))
         if (savingText != null) MuiText(savingText, size = 14, color = Mui.Dim)
-        if (canMoveAll) MuiPill(stringResource(R.string.iptv_od_move_all), selected = false, height = MuiTopBarHeight, onClick = onMoveAll)
+        if (canMoveAll) MuiTopRound(Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_od_move_all), onClick = onMoveAll)
         // A plain round ⚙ (its name shows while highlighted). It opens the folder picker: the only download setting.
         MuiTopRound(
             Icons.Default.Settings,
@@ -349,12 +362,14 @@ internal fun MuiDownloadsTab(
                     RecordingStorage.sizeLabel(context, totalBytes).takeIf { totalBytes > 0 },
                 ),
                 description = info?.description,
-                height = 300.dp,
+                height = 170.dp,
+                fill = true,
+                modifier = Modifier.weight(1f),
                 people = listOfNotNull(
                     info?.director?.take(2)?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.cast_role_director) + ": " + it.joinToString(", ") },
                     info?.cast?.take(4)?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.pause_cast_label) + ": " + it.joinToString(", ") },
                 ),
-                descriptionLines = 3,
+                descriptionLines = 2,
             )
             Row(
                 Modifier.padding(horizontal = 26.dp).padding(top = 12.dp),
@@ -363,22 +378,22 @@ internal fun MuiDownloadsTab(
             ) {
                 // Play: the first episode that's saved (S1 E1 first, as the list is ordered).
                 val first = episodes.firstOrNull { it.status == VodDownloadStatus.COMPLETE && it.id !in offline }
-                if (first != null) MuiPill(
-                    stringResource(R.string.iptv_od_play) + (first.shown().number()?.let { " · $it" } ?: ""),
-                    selected = false, requester = buttonReq, height = 40.dp,
-                    onLong = { onOptions(first) }, onClick = { onOk(first) },
+                if (first != null) MuiActionRound(
+                    androidx.compose.material.icons.Icons.Filled.PlayArrow, stringResource(R.string.iptv_od_play) + (first.shown().number()?.let { " · $it" } ?: ""),
+                    requester = buttonReq, onLong = { onOptions(first) }, onClick = { onOk(first) },
                 )
-                if (completeIds.isNotEmpty()) MuiPill(
-                    stringResource(R.string.iptv_od_move_to), selected = false, height = 40.dp,
+                if (completeIds.isNotEmpty()) MuiActionRound(
+                    androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_od_move_to),
                     requester = if (first == null) buttonReq else null, onClick = { onMove(completeIds) },
                 )
-                if (shown is DlShow) MuiPill(
-                    stringResource(R.string.iptv_od_remove_all), selected = false, height = 40.dp,
+                if (shown is DlShow) MuiActionRound(
+                    androidx.compose.material.icons.Icons.Filled.Delete, stringResource(R.string.iptv_od_remove_all),
                     requester = if (first == null && completeIds.isEmpty()) buttonReq else null, onClick = { onRemoveShow(shown.key) },
                 )
             }
             LazyColumn(
-                Modifier.weight(1f).padding(horizontal = 12.dp).padding(top = 10.dp).muiGlowRoom().muiRememberFocus(),
+                // Room for four episodes (the rest scroll), plus the highlighted one's description; everything above is the hero.
+                Modifier.padding(horizontal = 12.dp).padding(top = 10.dp).muiEpisodeBlock().muiGlowRoom().muiRememberFocus(),
                 state = episodeList, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = muiGlowPadding(bottom = 8.dp),
             ) {
                 items(episodes, key = { it.id }) { e ->
@@ -439,28 +454,34 @@ private fun MuiDownloadRow(
         onClick = onClick,
     ) { focused ->
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(if (focused) Mui.Raised else Color.Transparent)
-                .padding(horizontal = 14.dp, vertical = if (focused) 10.dp else 0.dp),
-            verticalArrangement = Arrangement.Center,
+                .padding(horizontal = 14.dp).padding(bottom = if (focused) 10.dp else 0.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MuiText(name, size = 16, strong = true, modifier = Modifier.weight(1f, fill = false))
-                if (number != null) MuiText(number, size = 13, color = Mui.Dim)
-                Spacer(Modifier.weight(1f))
-                MuiText(status, size = 12, color = if (failed || offline) Mui.Live else Mui.Dim)
+            // The line itself, the same height on every row.
+            Column(Modifier.fillMaxWidth().height(44.dp), verticalArrangement = Arrangement.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // The name and number share the room on the left, so the size always ends at the same right edge.
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MuiText(name, size = 16, strong = true, modifier = Modifier.weight(1f, fill = false))
+                        if (number != null) MuiText(number, size = 13, color = Mui.Dim)
+                    }
+                    MuiText(status, size = 12, color = if (failed || offline) Mui.Live else Mui.Dim)
+                }
+                if (entry.status == VodDownloadStatus.DOWNLOADING) MuiProgress(entry.fraction(), Modifier.fillMaxWidth().padding(top = 6.dp), height = 3.dp)
             }
-            if (entry.status == VodDownloadStatus.DOWNLOADING) MuiProgress(entry.fraction(), Modifier.fillMaxWidth().padding(top = 6.dp), height = 3.dp)
+            // Highlighted: the row opens up to show the episode's description (slowly scrolling when it's long)
+            // and where it's saved.
             if (focused) {
-                if (!failed && about != null) MuiText(about, size = 13, color = Mui.Text.copy(alpha = 0.75f), maxLines = Int.MAX_VALUE, modifier = Modifier.padding(top = 4.dp))
-                MuiText(
-                    listOfNotNull(
-                        entry.folderLabel.takeIf { it.isNotBlank() },
-                        stringResource(R.string.iptv_od_ok_retry).takeIf { failed },
-                        stringResource(R.string.iptv_od_waiting).takeIf { entry.status == VodDownloadStatus.QUEUED },
-                    ).joinToString(" · "),
-                    size = 12, color = Mui.Dim, modifier = Modifier.padding(top = 4.dp),
-                )
+                if (!failed && about != null) {
+                    com.nuvio.tv.livetv.ui.ScrollingDescription(about, color = Mui.Text.copy(alpha = 0.75f), size = 13.sp, maxLines = 3)
+                }
+                val where = listOfNotNull(
+                    entry.folderLabel.takeIf { it.isNotBlank() },
+                    stringResource(R.string.iptv_od_ok_retry).takeIf { failed },
+                    stringResource(R.string.iptv_od_waiting).takeIf { entry.status == VodDownloadStatus.QUEUED },
+                ).joinToString(" · ")
+                if (where.isNotEmpty()) MuiText(where, size = 12, color = Mui.Dim, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -538,18 +559,19 @@ private fun MuiDownloadMovieCard(
                 if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { onBackToList(); true } else false
             }
             when {
-                complete && !offline -> MuiPill(stringResource(R.string.iptv_od_play), selected = false, requester = firstReq, height = 40.dp, modifier = toList, onLong = onOptions, onClick = onPlay)
-                failed -> MuiPill(stringResource(R.string.iptv_od_retry_download), selected = false, requester = firstReq, height = 40.dp, modifier = toList, onLong = onOptions, onClick = onPlay)
+                complete && !offline -> MuiActionRound(androidx.compose.material.icons.Icons.Filled.PlayArrow, stringResource(R.string.iptv_od_play), requester = firstReq, modifier = toList, onLong = onOptions, onClick = onPlay)
+                failed -> MuiActionRound(androidx.compose.material.icons.Icons.Filled.Refresh, stringResource(R.string.iptv_od_retry_download), requester = firstReq, modifier = toList, onLong = onOptions, onClick = onPlay)
                 else -> Unit
             }
             val noFirst = !(complete && !offline) && !failed
-            if (complete) MuiPill(
-                stringResource(R.string.iptv_od_move_to), selected = false, height = 40.dp,
+            if (complete) MuiActionRound(
+                androidx.compose.material.icons.Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.iptv_od_move_to),
                 requester = if (noFirst) firstReq else null, modifier = if (noFirst) toList else Modifier,
                 onLong = onOptions, onClick = onMove,
             )
-            MuiPill(
-                stringResource(if (active) R.string.iptv_od_cancel_download else R.string.iptv_od_remove_download), selected = false, height = 40.dp,
+            MuiActionRound(
+                if (active) androidx.compose.material.icons.Icons.Filled.Close else androidx.compose.material.icons.Icons.Filled.Delete,
+                stringResource(if (active) R.string.iptv_od_cancel_download else R.string.iptv_od_remove_download),
                 requester = if (noFirst && !complete) firstReq else null, modifier = if (noFirst && !complete) toList else Modifier,
                 onLong = onOptions, onClick = onRemove,
             )

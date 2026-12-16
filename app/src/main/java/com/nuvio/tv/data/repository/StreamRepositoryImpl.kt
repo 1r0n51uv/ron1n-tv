@@ -608,7 +608,7 @@ class StreamRepositoryImpl @Inject constructor(
                     if (r !is NetworkResult.Success) r
                     else NetworkResult.Success(r.data.mapNotNull { g ->
                         val kept = if (on) g.streams else g.streams.filterNot { it.isTorrent() }
-                        if (kept.isEmpty() && g.streams.isNotEmpty()) null else g.copy(streams = kept.map { it.ronWithSourceGroup() })
+                        if (kept.isEmpty() && g.streams.isNotEmpty()) null else g.copy(streams = kept.map { com.nuvio.tv.RonStreamQuality.withQuality(it.ronWithSourceGroup()) })
                     })
                 )
             }

@@ -326,4 +326,16 @@ class PlayerNextEpisodeRulesTest {
         assertFalse(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_199_000L, 1_440_000L, intervals, pct, 99f, 0f))
         assertTrue(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_200_000L, 1_440_000L, intervals, pct, 99f, 0f))
     }
+
+    @Test
+    fun `without credits data the card appears ninety seconds before the end`() {
+        assertFalse(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_340_000L, 1_440_000L, emptyList(), pct, 99f, 0f))
+        assertTrue(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_350_000L, 1_440_000L, emptyList(), pct, 99f, 0f))
+    }
+
+    @Test
+    fun `short clips keep the plain threshold`() {
+        assertFalse(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(200_000L, 300_000L, emptyList(), pct, 99f, 0f))
+        assertTrue(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(298_000L, 300_000L, emptyList(), pct, 99f, 0f))
+    }
 }

@@ -70,6 +70,11 @@ object PlayerNextEpisodeRules {
 
         // Fallback to the settings threshold when no outro data exists.
         if (durationMs <= 0L) return false
+        // ron1n-tv: senza tempi dei titoli (IntroDB ne ha pochi) la scheda compare almeno
+        // NO_DATA_LEAD_MS prima della fine, non a pochi secondi dalla fine.
+        val remainingMs = durationMs - positionMs
+        val leadMs = if (durationMs >= MIN_DURATION_FOR_LEAD_MS) NO_DATA_LEAD_MS else 0L
+        if (remainingMs <= leadMs) return true
         return when (thresholdMode) {
             NextEpisodeThresholdMode.PERCENTAGE -> {
                 val clampedPercent = thresholdPercent.coerceIn(97f, 100f)
@@ -77,7 +82,6 @@ object PlayerNextEpisodeRules {
             }
             NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
                 val clampedMinutes = thresholdMinutesBeforeEnd.coerceIn(0f, 3.5f)
-                val remainingMs = durationMs - positionMs
                 remainingMs <= (clampedMinutes * 60_000f).toLong()
             }
         }
@@ -124,6 +128,10 @@ object PlayerNextEpisodeRules {
     const val POST_OUTRO_AUTOPLAY_GAP_MS = 5_000L
 
     const val END_OF_VIDEO_EPSILON_MS = 1_000L
+
+    /** ron1n-tv: anticipo minimo della scheda quando mancano i tempi dei titoli. */
+    const val NO_DATA_LEAD_MS = 90_000L
+    const val MIN_DURATION_FOR_LEAD_MS = 8 * 60_000L
 
     /** How close to the duration MPV treats as the end of the file. */
     const val NEAR_END_MS = 500L

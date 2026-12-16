@@ -341,7 +341,6 @@ private fun PlayerRuntimeController.applyRecomputedNextEpisode(
 }
 
 internal fun PlayerRuntimeController.resetPostPlayOverlayState(clearEpisode: Boolean = false) {
-    ronAutoPlayPending = false
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
     stillWatchingPromptJob?.cancel()
@@ -389,21 +388,9 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         }
         return
     }
-    val effectiveDuration = effectiveDurationEarly
-
-    // ron1n-tv: la scheda è già comparsa ai titoli di coda; l'avvio automatico aspetta la fine.
-    if (ronAutoPlayPending && state.postPlayMode is PostPlayMode.AutoPlay &&
-        !state.postPlayDismissedForCurrentEpisode && streamAutoPlayNextEpisodeEnabledSetting &&
-        PlayerNextEpisodeRules.reachedEndThreshold(
-            positionMs, effectiveDuration, nextEpisodeThresholdModeSetting,
-            nextEpisodeThresholdPercentSetting, nextEpisodeThresholdMinutesBeforeEndSetting
-        )
-    ) {
-        ronAutoPlayPending = false
-        playNextEpisode()
-        return
-    }
     if (state.postPlayMode != null || state.postPlayDismissedForCurrentEpisode) return
+
+    val effectiveDuration = effectiveDurationEarly
 
     // ron1n-tv: a 3/4 dell'episodio si cerca il successivo solo nella fonte fissata o in uso.
     if (effectiveDuration > 0L && positionMs >= effectiveDuration * 3 / 4) {
@@ -468,11 +455,7 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
             it.copy(postPlayMode = PostPlayMode.AutoPlay(nextEpisode = state.nextEpisode))
         }
         if (streamAutoPlayNextEpisodeEnabledSetting) {
-            val atEnd = PlayerNextEpisodeRules.reachedEndThreshold(
-                positionMs, effectiveDuration, nextEpisodeThresholdModeSetting,
-                nextEpisodeThresholdPercentSetting, nextEpisodeThresholdMinutesBeforeEndSetting
-            )
-            if (atEnd) playNextEpisode() else ronAutoPlayPending = true
+            playNextEpisode()
         }
     }
 }

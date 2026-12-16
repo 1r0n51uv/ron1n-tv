@@ -308,22 +308,22 @@ class PlayerNextEpisodeRulesTest {
         assertNull(PlayerNextEpisodeRules.postCreditsSkipStartMs(intervals, 2_600_000L))
     }
 
+    private val pct = NextEpisodeThresholdMode.PERCENTAGE
+
     @Test
-    fun `end threshold ignores credits timing so autoplay waits for the end`() {
-        val mode = NextEpisodeThresholdMode.PERCENTAGE
-        // Titoli a 20:00 su 24:00: la scheda compare, ma l'avvio automatico non è ancora scattato.
-        val credits = listOf(SkipInterval(1_200.0, 1_380.0, "outro", "introdb"))
-        assertTrue(
-            PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_200_000L, 1_440_000L, credits, mode, 99f, 0f)
+    fun `card appears at the post-credits scene when IntroDB has one`() {
+        val intervals = listOf(
+            SkipInterval(1_200.0, 1_300.0, "outro", "introdb"),
+            SkipInterval(1_300.0, 1_400.0, "post-credits", "introdb")
         )
-        assertFalse(PlayerNextEpisodeRules.reachedEndThreshold(1_200_000L, 1_440_000L, mode, 99f, 0f))
-        assertTrue(PlayerNextEpisodeRules.reachedEndThreshold(1_430_000L, 1_440_000L, mode, 99f, 0f))
+        assertFalse(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_250_000L, 1_440_000L, intervals, pct, 99f, 0f))
+        assertTrue(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_300_000L, 1_440_000L, intervals, pct, 99f, 0f))
     }
 
     @Test
-    fun `end threshold in minutes mode counts from the end`() {
-        val mode = NextEpisodeThresholdMode.MINUTES_BEFORE_END
-        assertFalse(PlayerNextEpisodeRules.reachedEndThreshold(1_000_000L, 1_440_000L, mode, 99f, 1f))
-        assertTrue(PlayerNextEpisodeRules.reachedEndThreshold(1_390_000L, 1_440_000L, mode, 99f, 1f))
+    fun `card appears at the start of the credits without a post-credits scene`() {
+        val intervals = listOf(SkipInterval(1_200.0, 1_438.0, "outro", "introdb"))
+        assertFalse(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_199_000L, 1_440_000L, intervals, pct, 99f, 0f))
+        assertTrue(PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_200_000L, 1_440_000L, intervals, pct, 99f, 0f))
     }
 }

@@ -54,33 +54,21 @@ object PlayerNextEpisodeRules {
                 (durationMs <= 0L || it.startTime * 1_000.0 < durationMs)
         }
 
-        // ron1n-tv: con i tempi dei titoli di coda (IntroDB o capitoli) la scheda del prossimo
-        // episodio compare sempre all'inizio dei titoli, come salta intro e riepilogo, anche se dopo
-        // i titoli c'è ancora qualcosa (prima, con una coda breve, non compariva affatto).
+        // ron1n-tv: la scheda compare alla scena dopo i titoli se IntroDB la conosce, altrimenti
+        // all'inizio dei titoli; se non cliccata, il prossimo episodio parte da solo (come l'originale).
         if (outroSegments.isNotEmpty()) {
             if (durationMs <= 0L) return false
             // Solo titoli nella seconda metà: un capitolo «finale» all'inizio non è la fine dell'episodio.
             val endCredits = outroSegments.filter { it.startTime * 1_000.0 >= durationMs / 2.0 }
-            if (endCredits.isNotEmpty()) return positionMs / 1_000.0 >= endCredits.minOf { it.startTime }
+            val credits = endCredits.minByOrNull { it.startTime }
+            if (credits != null) {
+                val scene = credits.followingPostCreditsScene(skipIntervals, durationMs)
+                    ?.takeIf { it.provider != "heuristic" }
+                return positionMs / 1_000.0 >= (scene?.startTime ?: credits.startTime)
+            }
         }
 
         // Fallback to the settings threshold when no outro data exists.
-        return reachedEndThreshold(
-            positionMs, durationMs, thresholdMode, thresholdPercent, thresholdMinutesBeforeEnd
-        )
-    }
-
-    /**
-     * ron1n-tv: soglia delle impostazioni, indipendente dai tempi dei titoli di coda. La scheda
-     * compare all'inizio dei titoli, ma il prossimo episodio parte da solo solo quando si arriva qui.
-     */
-    fun reachedEndThreshold(
-        positionMs: Long,
-        durationMs: Long,
-        thresholdMode: NextEpisodeThresholdMode,
-        thresholdPercent: Float,
-        thresholdMinutesBeforeEnd: Float
-    ): Boolean {
         if (durationMs <= 0L) return false
         return when (thresholdMode) {
             NextEpisodeThresholdMode.PERCENTAGE -> {

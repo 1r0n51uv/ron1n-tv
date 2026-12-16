@@ -294,8 +294,8 @@ fun HeroContentSection(
                             )
                         }
 
-                        // ron1n-tv: niente libreria (deciso nel grill): il pulsante si nasconde.
-                        if (false) ActionIconButton(
+                        // ron1n-tv: il pulsante libreria sta in ogni pagina di dettaglio, accanto a download, visto e trailer.
+                        ActionIconButton(
                             icon = if (isInLibrary) Icons.Default.Bookmark else null,
                             painter = if (!isInLibrary) {
                                 libraryAddPainter

@@ -509,7 +509,8 @@ fun StreamScreen(
                     resumeText = resumeText,
                     error = uiState.error,
                     sourceNotice = uiState.sourceNotice,
-                    streams = uiState.filteredStreams,
+                    // ron1n-tv: con le fonti torrent spente non se ne vede nessuna, anche se la lista è già carica.
+                    streams = if (p2pEnabled) uiState.filteredStreams else uiState.filteredStreams.filterNot { it.isTorrent() },
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,

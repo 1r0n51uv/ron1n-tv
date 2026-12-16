@@ -307,4 +307,23 @@ class PlayerNextEpisodeRulesTest {
         )
         assertNull(PlayerNextEpisodeRules.postCreditsSkipStartMs(intervals, 2_600_000L))
     }
+
+    @Test
+    fun `end threshold ignores credits timing so autoplay waits for the end`() {
+        val mode = NextEpisodeThresholdMode.PERCENTAGE
+        // Titoli a 20:00 su 24:00: la scheda compare, ma l'avvio automatico non è ancora scattato.
+        val credits = listOf(SkipInterval(1_200.0, 1_380.0, "outro", "introdb"))
+        assertTrue(
+            PlayerNextEpisodeRules.shouldShowNextEpisodeCard(1_200_000L, 1_440_000L, credits, mode, 99f, 0f)
+        )
+        assertFalse(PlayerNextEpisodeRules.reachedEndThreshold(1_200_000L, 1_440_000L, mode, 99f, 0f))
+        assertTrue(PlayerNextEpisodeRules.reachedEndThreshold(1_430_000L, 1_440_000L, mode, 99f, 0f))
+    }
+
+    @Test
+    fun `end threshold in minutes mode counts from the end`() {
+        val mode = NextEpisodeThresholdMode.MINUTES_BEFORE_END
+        assertFalse(PlayerNextEpisodeRules.reachedEndThreshold(1_000_000L, 1_440_000L, mode, 99f, 1f))
+        assertTrue(PlayerNextEpisodeRules.reachedEndThreshold(1_390_000L, 1_440_000L, mode, 99f, 1f))
+    }
 }

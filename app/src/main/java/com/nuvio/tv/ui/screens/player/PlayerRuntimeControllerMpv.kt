@@ -665,6 +665,8 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
     seekParameters: SeekParameters = SeekParameters.CLOSEST_SYNC,
     exact: Boolean = false
 ) {
+    // ron1n-tv: il caricamento dopo un salto dell'utente non è una fermata di rete.
+    ronStall.onSeek()
     if (isUsingMpvEngine()) {
         mpvView?.let { view ->
             if (exact) view.seekToMsExact(positionMs) else view.seekToMs(positionMs)

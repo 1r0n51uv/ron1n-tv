@@ -13,6 +13,7 @@ object RonStallGuard {
     const val STALLS = 3
     const val WINDOW_MS = 120_000L
     const val MIN_STALL_MS = 1_500L
+    const val SEEK_GRACE_MS = 8_000L
 
     private const val PREFS = "ron1n_stall_guard"
     private const val KEY_VOD = "vod_switch"
@@ -37,9 +38,13 @@ object RonStallGuard {
             ignoreUntil = 0L
         }
 
-        /** Dopo un salto il caricamento è voluto: per qualche secondo non si conta. */
+        /**
+         * Dopo un salto il caricamento è voluto: per qualche secondo non si conta, e la fermata già
+         * aperta si scarta. Ogni nuovo salto riparte da capo, così anche una raffica di salti
+         * avanti e indietro non conta come fermata.
+         */
         fun onSeek(now: Long = SystemClock.elapsedRealtime()) {
-            ignoreUntil = now + 5_000L
+            ignoreUntil = maxOf(ignoreUntil, now + SEEK_GRACE_MS)
             startedAt = null
         }
 

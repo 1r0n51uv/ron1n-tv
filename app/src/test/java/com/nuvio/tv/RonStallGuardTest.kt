@@ -42,6 +42,33 @@ class RonStallGuardTest {
     }
 
     @Test
+    fun `a burst of seeks never counts as stalls`() {
+        val t = RonStallGuard.Tracker()
+        repeat(6) { i ->
+            val at = i * 4_000L
+            t.onSeek(at)
+            assertFalse(t.stall(at + 500L, 3_000L))
+        }
+    }
+
+    @Test
+    fun `buffering open when a seek happens is discarded`() {
+        val t = RonStallGuard.Tracker()
+        t.onBufferingStarted(0L)
+        t.onSeek(1_000L)
+        assertFalse(t.onBufferingEnded(6_000L))
+    }
+
+    @Test
+    fun `real stalls after the seek grace still count`() {
+        val t = RonStallGuard.Tracker()
+        t.onSeek(0L)
+        assertFalse(t.stall(20_000L, 3_000L))
+        assertFalse(t.stall(40_000L, 3_000L))
+        assertTrue(t.stall(60_000L, 3_000L))
+    }
+
+    @Test
     fun `counting starts again after a switch`() {
         val t = RonStallGuard.Tracker()
         t.stall(0L, 3_000L); t.stall(10_000L, 3_000L)

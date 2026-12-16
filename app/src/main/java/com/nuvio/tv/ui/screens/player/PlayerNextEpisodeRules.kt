@@ -65,6 +65,22 @@ object PlayerNextEpisodeRules {
         }
 
         // Fallback to the settings threshold when no outro data exists.
+        return reachedEndThreshold(
+            positionMs, durationMs, thresholdMode, thresholdPercent, thresholdMinutesBeforeEnd
+        )
+    }
+
+    /**
+     * ron1n-tv: soglia delle impostazioni, indipendente dai tempi dei titoli di coda. La scheda
+     * compare all'inizio dei titoli, ma il prossimo episodio parte da solo solo quando si arriva qui.
+     */
+    fun reachedEndThreshold(
+        positionMs: Long,
+        durationMs: Long,
+        thresholdMode: NextEpisodeThresholdMode,
+        thresholdPercent: Float,
+        thresholdMinutesBeforeEnd: Float
+    ): Boolean {
         if (durationMs <= 0L) return false
         return when (thresholdMode) {
             NextEpisodeThresholdMode.PERCENTAGE -> {

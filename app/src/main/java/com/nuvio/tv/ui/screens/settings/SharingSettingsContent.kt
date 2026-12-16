@@ -487,7 +487,6 @@ private fun ExpandRow(
     if (requester != null) m = m.focusRequester(requester)
     SettingsActionRow(
         title = title, subtitle = summary,
-        value = stringResource(if (isOpen) R.string.layout_open else R.string.layout_closed),
         onClick = onClick, leadingIcon = icon,
         trailingIcon = if (isOpen) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
         modifier = m

@@ -126,7 +126,6 @@ internal fun UsenetSettingsContent(
                 SettingsActionRow(
                     title = stringResource(section.title),
                     subtitle = stringResource(section.description),
-                    value = stringResource(if (open) R.string.layout_open else R.string.layout_closed),
                     onClick = { toggle(section) },
                     leadingIcon = section.icon,
                     trailingIcon = if (open) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight
